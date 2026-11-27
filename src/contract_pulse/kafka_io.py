@@ -5,6 +5,8 @@ This is the only module that imports the client library.
 
 from __future__ import annotations
 
+import time
+
 from confluent_kafka import (
     OFFSET_BEGINNING,
     Consumer,
@@ -68,10 +70,17 @@ class KafkaSource:
             }
         )
         if replay:
-            metadata = self._consumer.list_topics(topic, timeout=METADATA_TIMEOUT_S)
-            partitions = metadata.topics[topic].partitions
-            if not partitions:
-                raise RuntimeError(f"topic {topic} does not exist")
+            # A topic made a moment ago can take a few seconds to show its partitions.
+            deadline = time.monotonic() + METADATA_TIMEOUT_S
+            while True:
+                metadata = self._consumer.list_topics(topic, timeout=METADATA_TIMEOUT_S)
+                partitions = metadata.topics[topic].partitions
+                if partitions:
+                    break
+                if time.monotonic() >= deadline:
+                    self._consumer.close()
+                    raise RuntimeError(f"topic {topic} does not exist")
+                time.sleep(0.5)
             self._consumer.assign(
                 [TopicPartition(topic, partition, OFFSET_BEGINNING) for partition in partitions]
             )

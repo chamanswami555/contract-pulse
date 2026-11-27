@@ -20,6 +20,7 @@ from types import FrameType
 from contract_pulse.config import (
     STAGE_ROLES,
     ConfigError,
+    load_env_file,
     load_kafka_settings,
     load_settings,
 )
@@ -137,6 +138,22 @@ def run_block(_args: argparse.Namespace) -> int:
     return 2
 
 
+def make_topics(_args: argparse.Namespace) -> int:
+    from contract_pulse.kafka_io import ensure_topics
+
+    try:
+        # The topic names do not depend on the role; any role gives the same set.
+        settings = load_settings({"CP_ROLE": "gate", **os.environ})
+        kafka = load_kafka_settings(os.environ)
+    except ConfigError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    created = ensure_topics(kafka, settings.topics.all())
+    for topic in settings.topics.all():
+        print(f"{'created' if topic in created else 'exists '}  {topic}")
+    return 0
+
+
 def tail(args: argparse.Namespace) -> int:
     from contract_pulse.kafka_io import KafkaSource
 
@@ -170,6 +187,7 @@ def tail(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     root = Path.cwd()
     parser = argparse.ArgumentParser(prog="contract-pulse", description=__doc__)
+    parser.add_argument("--env-file", help="read settings from a KEY=VALUE file")
     commands = parser.add_subparsers(dest="command", required=True)
 
     local = commands.add_parser("run-local", help="run all stages in one process, no broker")
@@ -189,7 +207,17 @@ def main(argv: list[str] | None = None) -> int:
     tail_parser.add_argument("--idle-polls", type=int, default=3)
     tail_parser.set_defaults(handler=tail)
 
+    topics_parser = commands.add_parser("topics", help="create the topics of this run")
+    topics_parser.set_defaults(handler=make_topics)
+
     args = parser.parse_args(argv)
+    if args.env_file:
+        try:
+            for key, value in load_env_file(args.env_file).items():
+                os.environ.setdefault(key, value)  # a variable that is already set wins
+        except (OSError, ConfigError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
     handler = args.handler
     return int(handler(args))
 

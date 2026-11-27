@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from contract_pulse.config import ConfigError, load_kafka_settings
+from contract_pulse.config import ConfigError, load_env_file, load_kafka_settings
 from contract_pulse.runner import run_simulator, run_stage
 from contract_pulse.scenario import Scenario
 from contract_pulse.simulator import Simulator
@@ -110,6 +112,26 @@ def test_the_simulator_loop_follows_the_simulated_clock(scenario: Scenario) -> N
     assert written == len(expected) == len(scenario.buses) * 9
     assert [m.value for m in sink.sent] == [line for _, _, line in expected]
     assert journal[-1] == "flush"
+
+
+def test_an_env_file_is_read_as_plain_text(tmp_path: Path) -> None:
+    file = tmp_path / "settings.env"
+    file.write_text(
+        "# a comment\n\nKAFKA_SASL_USERNAME=team\nKAFKA_SASL_PASSWORD=a=b $HOME `id` 'x'\n",
+        encoding="utf-8",
+    )
+    assert load_env_file(file) == {
+        "KAFKA_SASL_USERNAME": "team",
+        "KAFKA_SASL_PASSWORD": "a=b $HOME `id` 'x'",
+    }
+
+
+@pytest.mark.parametrize("line", ["no equals sign", "lower=case", "=value", "export A=b"])
+def test_an_env_file_with_a_wrong_line_is_refused(tmp_path: Path, line: str) -> None:
+    file = tmp_path / "settings.env"
+    file.write_text(f"GOOD=1\n{line}\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="line 2"):
+        load_env_file(file)
 
 
 KAFKA_ENV = {

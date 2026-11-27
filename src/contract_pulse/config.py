@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 
 ROLES = ("simulator", "gate", "trips", "engine")
 STAGE_ROLES = ("gate", "trips", "engine")
@@ -146,6 +147,25 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         sim_start=sim_start,
         sim_speed=speed,
     )
+
+
+def load_env_file(path: str | Path) -> dict[str, str]:
+    """Read `KEY=VALUE` lines from a file.
+
+    The value is everything after the first `=`, taken as it is: no quotes,
+    no variables, nothing is run. Blank lines and lines that start with `#`
+    are skipped.
+    """
+    values: dict[str, str] = {}
+    for number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
+        text = line.strip()
+        if not text or text.startswith("#"):
+            continue
+        key, separator, value = text.partition("=")
+        if not separator or not re.match(r"^[A-Z][A-Z0-9_]*$", key):
+            raise ConfigError(f"{path}: line {number} is not KEY=VALUE")
+        values[key] = value
+    return values
 
 
 def load_kafka_settings(env: Mapping[str, str]) -> KafkaSettings:
