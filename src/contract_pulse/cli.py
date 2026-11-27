@@ -23,6 +23,7 @@ from contract_pulse.config import (
     load_env_file,
     load_kafka_settings,
     load_settings,
+    required_topics,
 )
 from contract_pulse.contract import ContractError, load_contract
 from contract_pulse.engine import rupees
@@ -111,12 +112,28 @@ def run_block(_args: argparse.Namespace) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
-    created = ensure_topics(kafka, settings.topics.all())
-    log_json("topics_ready", role=settings.role, run=settings.run, created=created)
+    created, missing = ensure_topics(kafka, settings.topics.all())
+    needed = [t for t in required_topics(settings.role, settings.topics) if t in missing]
+    if needed:
+        print(
+            f"error: these topics do not exist and this user may not create them: "
+            f"{', '.join(needed)}. Create them in the Kafka dashboard, then start again.",
+            file=sys.stderr,
+        )
+        return 2
+    control_ready = settings.topics.control not in missing
+    log_json(
+        "topics_ready",
+        role=settings.role,
+        run=settings.run,
+        created=created,
+        missing=missing,
+        demo_faults=control_ready,
+    )
     if settings.role == "dashboard":
         from contract_pulse.dashboard import serve
 
-        return serve(settings, kafka, contract, scenario)
+        return serve(settings, kafka, contract, scenario, control_ready=control_ready)
     stop = _StopFlag()
     sink = KafkaSink(kafka)
     if settings.role == "simulator":
@@ -128,8 +145,12 @@ def run_block(_args: argparse.Namespace) -> int:
             start_ms=_clock_ms(scenario, settings.sim_start),
             speed=settings.sim_speed,
             # Only commands that come from now on: an old command must not act again.
-            control=KafkaSource(
-                kafka, settings.topics.control, settings.group, replay=True, from_end=True
+            control=(
+                KafkaSource(
+                    kafka, settings.topics.control, settings.group, replay=True, from_end=True
+                )
+                if control_ready
+                else None
             ),
         )
         return 0
@@ -176,10 +197,13 @@ def make_topics(_args: argparse.Namespace) -> int:
     except ConfigError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    created = ensure_topics(kafka, settings.topics.all())
+    created, missing = ensure_topics(kafka, settings.topics.all())
     for topic in settings.topics.all():
-        print(f"{'created' if topic in created else 'exists '}  {topic}")
-    return 0
+        state = "created" if topic in created else "MISSING" if topic in missing else "exists "
+        print(f"{state}  {topic}")
+    if missing:
+        print("This user may not create topics. Create the missing ones in the Kafka dashboard.")
+    return 1 if missing else 0
 
 
 def tail(args: argparse.Namespace) -> int:

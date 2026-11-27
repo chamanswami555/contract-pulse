@@ -111,7 +111,14 @@ def serve_preview(
     return 0
 
 
-def serve(settings: Settings, kafka: KafkaSettings, contract: Contract, scenario: Scenario) -> int:
+def serve(
+    settings: Settings,
+    kafka: KafkaSettings,
+    contract: Contract,
+    scenario: Scenario,
+    *,
+    control_ready: bool = True,
+) -> int:
     board = Board()
     topics = settings.topics
     sources: list[Source] = [
@@ -134,10 +141,19 @@ def serve(settings: Settings, kafka: KafkaSettings, contract: Contract, scenario
             sink.send(Message(topics.control, "command", json.dumps(command)))
             sink.flush()
 
+    # With no control topic there is nowhere to send a demo fault: the route stays closed.
     app = create_app(
-        board, contract, scenario, publish=publish, control_token=settings.control_token
+        board,
+        contract,
+        scenario,
+        publish=publish if control_ready else None,
+        control_token=settings.control_token,
     )
-    log_json("dashboard_started", port=settings.http_port, control=bool(settings.control_token))
+    log_json(
+        "dashboard_started",
+        port=settings.http_port,
+        control=bool(settings.control_token) and control_ready,
+    )
     try:
         # uvicorn handles SIGTERM and SIGINT and returns when the server has closed.
         uvicorn.run(app, host="0.0.0.0", port=settings.http_port, log_level="warning")

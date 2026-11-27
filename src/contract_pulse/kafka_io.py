@@ -26,29 +26,37 @@ METADATA_TIMEOUT_S = 20.0
 FLUSH_TIMEOUT_S = 30.0
 
 
-def ensure_topics(kafka: KafkaSettings, topics: tuple[str, ...]) -> list[str]:
-    """Create the topics that do not exist yet. Returns the names it created.
+def ensure_topics(kafka: KafkaSettings, topics: tuple[str, ...]) -> tuple[list[str], list[str]]:
+    """Create the topics that do not exist yet.
+
+    Returns (created, missing): the names it created, and the names that still
+    do not exist because this user may not create topics. On a shared cluster
+    the topics are often made by hand; then this only finds out what is there.
 
     One partition each: a stage is one reader, and one partition keeps the
     messages in order. The replication factor is the cluster's default.
     """
     admin = AdminClient(kafka.client_config())
     existing = set(admin.list_topics(timeout=METADATA_TIMEOUT_S).topics)
-    missing = [topic for topic in topics if topic not in existing]
-    if not missing:
-        return []
+    wanted = [topic for topic in topics if topic not in existing]
+    if not wanted:
+        return [], []
     futures = admin.create_topics(
-        [NewTopic(topic, num_partitions=1, replication_factor=-1) for topic in missing]
+        [NewTopic(topic, num_partitions=1, replication_factor=-1) for topic in wanted]
     )
     created: list[str] = []
+    missing: list[str] = []
     for topic, future in futures.items():
         try:
             future.result(timeout=METADATA_TIMEOUT_S)
             created.append(topic)
         except KafkaException as error:
-            if error.args[0].code() != KafkaError.TOPIC_ALREADY_EXISTS:
+            code = error.args[0].code()
+            if code == KafkaError.TOPIC_AUTHORIZATION_FAILED:
+                missing.append(topic)
+            elif code != KafkaError.TOPIC_ALREADY_EXISTS:
                 raise
-    return created
+    return created, missing
 
 
 class KafkaSource:

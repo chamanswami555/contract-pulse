@@ -6,7 +6,7 @@ from collections import defaultdict
 
 import pytest
 
-from contract_pulse.config import ConfigError, load_settings
+from contract_pulse.config import ROLES, ConfigError, load_settings, required_topics
 from contract_pulse.contract import Contract
 from contract_pulse.events import KpiState, from_json
 from contract_pulse.pipeline import LocalPipeline
@@ -122,3 +122,14 @@ def test_a_new_run_name_gives_a_fresh_set_of_topics() -> None:
 def test_a_wrong_setting_stops_the_start(env: dict[str, str]) -> None:
     with pytest.raises(ConfigError):
         load_settings(env)
+
+
+def test_each_role_names_the_topics_it_cannot_work_without() -> None:
+    topics = load_settings(ENV).topics
+    assert required_topics("gate", topics) == (topics.raw, topics.clean, topics.rejected)
+    assert required_topics("simulator", topics) == (topics.raw,)
+    for role in ROLES:
+        needed = required_topics(role, topics)
+        assert needed and set(needed) <= set(topics.all())
+        # The pipeline runs without the control topic; only demo faults need it.
+        assert topics.control not in needed

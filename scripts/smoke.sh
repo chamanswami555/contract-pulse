@@ -17,7 +17,7 @@ cli=".venv/bin/contract-pulse"
 
 export CP_RUN="$run" CP_SIM_SPEED="${CP_SIM_SPEED:-60}"
 
-"$cli" --env-file "$env_file" topics
+"$cli" --env-file "$env_file" topics || echo "some topics are missing: see above"
 
 pids=()
 for role in gate trips engine simulator; do

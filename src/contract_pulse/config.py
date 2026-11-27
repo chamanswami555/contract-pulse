@@ -166,6 +166,25 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     )
 
 
+def required_topics(role: str, topics: Topics) -> tuple[str, ...]:
+    """The topics a role cannot work without. The control topic is never one:
+    without it the pipeline runs, and only the demo faults are switched off."""
+    by_role = {
+        "simulator": (topics.raw,),
+        "gate": (topics.raw, topics.clean, topics.rejected),
+        "trips": (topics.clean, topics.trip_events),
+        "engine": (topics.trip_events, topics.money_state, topics.money_ledger, topics.alerts),
+        "dashboard": (
+            topics.clean,
+            topics.trip_events,
+            topics.money_state,
+            topics.money_ledger,
+            topics.alerts,
+        ),
+    }
+    return by_role[role]
+
+
 def load_env_file(path: str | Path) -> dict[str, str]:
     """Read `KEY=VALUE` lines from a file.
 
