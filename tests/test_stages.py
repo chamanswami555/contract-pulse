@@ -1,0 +1,116 @@
+"""The stages joined by topics, as on the platform, with an in-memory broker."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+import pytest
+
+from contract_pulse.config import ConfigError, load_settings
+from contract_pulse.contract import Contract
+from contract_pulse.events import KpiState, from_json
+from contract_pulse.pipeline import LocalPipeline
+from contract_pulse.scenario import Scenario
+from contract_pulse.simulator import Simulator
+from contract_pulse.stages import Message, Stage, engine_stage, gate_stage, trips_stage
+
+HOUR_MS = 3_600_000
+ENV = {"CP_ROLE": "gate", "CP_PREFIX": "team"}
+
+
+def run_through_topics(stages: list[Stage], first: list[Message]) -> dict[str, list[Message]]:
+    """Deliver every message to the stage that reads its topic, until none is left."""
+    readers = {stage.input_topic: stage for stage in stages}
+    log: dict[str, list[Message]] = defaultdict(list)
+    queue = list(first)
+    while queue:
+        message = queue.pop(0)
+        log[message.topic].append(message)
+        reader = readers.get(message.topic)
+        if reader is not None:
+            queue[0:0] = reader.handle(message)
+    return log
+
+
+def raw_messages(scenario: Scenario, topic: str, from_hour: float, to_hour: float) -> list[Message]:
+    day = scenario.day_start_ms()
+    packets = Simulator(scenario).packets(
+        day + int(from_hour * HOUR_MS), day + int(to_hour * HOUR_MS)
+    )
+    return [Message(topic, imei, line) for _, imei, line in packets]
+
+
+def test_topics_carry_the_same_result_as_the_direct_pipeline(
+    contract: Contract, scenario: Scenario
+) -> None:
+    topics = load_settings(ENV).topics
+    stages = [
+        gate_stage(scenario, topics),
+        trips_stage(contract, scenario, topics),
+        engine_stage(contract, scenario, topics),
+    ]
+    log = run_through_topics(stages, raw_messages(scenario, topics.raw, 5.9, 7.0))
+
+    day = scenario.day_start_ms()
+    direct = LocalPipeline(contract, scenario).run(
+        day + int(5.9 * HOUR_MS), day + int(7.0 * HOUR_MS)
+    )
+    assert [m.value for m in log[topics.trip_events]] == [e.to_json() for e in direct.trip_events]
+    assert [m.value for m in log[topics.money_state]] == [s.to_json() for s in direct.kpi_states]
+    assert [m.value for m in log[topics.money_ledger]] == [e.to_json() for e in direct.ledger]
+    assert [m.value for m in log[topics.alerts]] == [a.to_json() for a in direct.alerts]
+    assert log[topics.rejected] == []
+    assert len(log[topics.money_ledger]) > 0
+
+    last = from_json(log[topics.money_state][-1].value)
+    assert isinstance(last, KpiState)
+    assert log[topics.money_state][-1].key == "D1:2026-11:start_punctuality"
+
+
+def test_a_replay_of_the_same_facts_changes_nothing(contract: Contract, scenario: Scenario) -> None:
+    topics = load_settings(ENV).topics
+    upstream = [gate_stage(scenario, topics), trips_stage(contract, scenario, topics)]
+    facts = run_through_topics(upstream, raw_messages(scenario, topics.raw, 5.9, 6.6))[
+        topics.trip_events
+    ]
+    engine = engine_stage(contract, scenario, topics)
+    first = [out for fact in facts for out in engine.handle(fact)]
+    again = [out for fact in facts for out in engine.handle(fact)]
+    assert len(first) > 0
+    assert again == []
+
+
+def test_a_message_of_the_wrong_kind_is_skipped(contract: Contract, scenario: Scenario) -> None:
+    topics = load_settings(ENV).topics
+    engine = engine_stage(contract, scenario, topics)
+    assert engine.handle(Message(topics.trip_events, "k", "not json")) == []
+    assert engine.handle(Message(topics.trip_events, "k", '{"v":1,"type":"unknown"}')) == []
+    assert engine.handle(Message(topics.trip_events, "k", '{"v":99,"type":"trip_event"}')) == []
+
+
+def test_default_topics_start_with_the_prefix() -> None:
+    settings = load_settings(ENV)
+    assert settings.topics.raw == "team.telemetry.raw"
+    assert settings.group == "team.gate"
+    assert all(topic.startswith("team.") for topic in settings.topics.all())
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"CP_PREFIX": "team"},
+        {"CP_ROLE": "gate"},
+        {"CP_ROLE": "boss", "CP_PREFIX": "team"},
+        {**ENV, "CP_TOPIC_RAW": "other.telemetry.raw"},
+        {**ENV, "CP_GROUP": "gate"},
+        {**ENV, "CP_TOPIC_RAW": "teammate.telemetry.raw"},
+        {**ENV, "CP_TOPIC_RAW": "team.x", "CP_TOPIC_CLEAN": "team.x"},
+        {**ENV, "CP_TOPIC_ALERTS": "team.Alerts!"},
+        {**ENV, "CP_SIM_SPEED": "fast"},
+        {**ENV, "CP_SIM_SPEED": "9999"},
+        {**ENV, "CP_SIM_START": "25:00"},
+    ],
+)
+def test_a_wrong_setting_stops_the_start(env: dict[str, str]) -> None:
+    with pytest.raises(ConfigError):
+        load_settings(env)
