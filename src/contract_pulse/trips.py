@@ -63,13 +63,29 @@ class TripMatcher:
         self._newest_ms = 0
         self._warn_timers: list[tuple[int, str]] = []
         self._close_timers: list[tuple[int, str]] = []
-        for trip in sorted(plan, key=lambda t: (t.scheduled_start_ms, t.trip_id)):
+        self._warn_after_ms = warn_after_s * 1000
+        self.add_trips(plan)
+
+    def add_trips(self, trips: list[Trip]) -> None:
+        """Take more planned trips, for example the plan of the next day.
+
+        They must be later than the trips each bus already has. A trip that is
+        already known is skipped, so the same plan can be given twice.
+        """
+        for trip in sorted(trips, key=lambda t: (t.scheduled_start_ms, t.trip_id)):
+            if trip.trip_id in self._states:
+                continue
             state = _TripState(trip)
+            if (
+                self._stream_start_ms is not None
+                and trip.scheduled_start_ms < self._stream_start_ms
+            ):
+                state.departed = state.result_sent = True  # nobody watched this start
             self._states[trip.trip_id] = state
             self._queue_by_bus.setdefault(trip.bus_id, []).append(state)
             self._next_by_bus.setdefault(trip.bus_id, 0)
             start = trip.scheduled_start_ms
-            heapq.heappush(self._warn_timers, (start + warn_after_s * 1000, trip.trip_id))
+            heapq.heappush(self._warn_timers, (start + self._warn_after_ms, trip.trip_id))
             heapq.heappush(self._close_timers, (start + self._relaxation_ms, trip.trip_id))
 
     @property
@@ -122,6 +138,9 @@ class TripMatcher:
         if queue is None:
             return None
         index = self._next_by_bus[bus_id]
+        while index < len(queue) and queue[index].departed:
+            index += 1  # a trip that is over, or that nobody watched
+        self._next_by_bus[bus_id] = index
         return queue[index] if index < len(queue) else None
 
     def _check_departure(self, position: Position) -> TripEvent | None:

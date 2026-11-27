@@ -15,6 +15,7 @@ from contract_pulse.events import Alert, Event, KpiState, LedgerEntry, Position,
 
 MAX_ALERTS = 60
 MAX_TAPE = 180
+DAY_MS = 86_400_000
 MAX_LEDGER = 40
 MAX_HISTORY = 1500
 HISTORY_BUCKET_MS = 60_000
@@ -23,7 +24,9 @@ HISTORY_BUCKET_MS = 60_000
 class Board:
     """Thread-safe: one thread feeds events, the web server reads snapshots."""
 
-    def __init__(self) -> None:
+    def __init__(self, utc_offset_minutes: int = 330) -> None:
+        self._offset_ms = utc_offset_minutes * 60_000
+        self._day = -1
         self._lock = threading.Lock()
         self._version = 0
         self._seen: set[str] = set()
@@ -66,10 +69,32 @@ class Board:
                 return
             self._version += 1
 
+    def _enter_day(self, ts_ms: int) -> bool:
+        """Start a new day when a message of a later day comes.
+
+        The counters, the squares and the chart are those of one day.
+        Returns False for a message of an earlier day: it is not counted.
+        """
+        day = (ts_ms + self._offset_ms) // DAY_MS
+        if day < self._day:
+            return False
+        if day > self._day:
+            self._day = day
+            self._history.clear()
+            self._tape.clear()
+            self._starts = {"o": 0, "s": 0, "l": 0}
+            self._open_warnings.clear()
+            self._ledger_sum_paise = 0
+            self._warnings = self._saved = self._late = 0
+            self._saved_paise = self._loss_paise = 0
+        return True
+
     def _on_trip_event(self, event: TripEvent) -> None:
         if event.event_id in self._seen:
             return
         self._seen.add(event.event_id)
+        if not self._enter_day(event.scheduled_start_ms):
+            return
         if event.kind == "start_at_risk":
             self._warned_trips.add(event.trip_id)
         elif event.kind == "start_result" and event.on_time is not None:
@@ -97,6 +122,8 @@ class Board:
             return
         self._kpi = state
         self._sim_time_ms = max(self._sim_time_ms, state.as_of_ms)
+        if not self._enter_day(state.as_of_ms):
+            return
         bucket = state.as_of_ms // HISTORY_BUCKET_MS
         point = (state.as_of_ms, state.damages_paise, state.value_pct)
         if self._history and self._history[-1][0] // HISTORY_BUCKET_MS == bucket:
@@ -108,6 +135,8 @@ class Board:
         if entry.event_id in self._seen:
             return
         self._seen.add(entry.event_id)
+        if not self._enter_day(entry.ts_ms):
+            return
         self._ledger_sum_paise += entry.delta_paise
         if entry.delta_paise > 0:
             self._ledger.appendleft(entry)
@@ -116,6 +145,8 @@ class Board:
         if alert.event_id in self._seen:
             return
         self._seen.add(alert.event_id)
+        if not self._enter_day(alert.ts_ms):
+            return
         self._alerts.appendleft(alert)
         self._sim_time_ms = max(self._sim_time_ms, alert.ts_ms)
         if alert.severity == "warning":

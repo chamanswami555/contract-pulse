@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from contract_pulse.simulator import Simulator
+from contract_pulse.simulator import SimClock, Simulator
 from contract_pulse.stages import Message, Stage
 
 
@@ -123,26 +123,25 @@ def run_simulator(
     The simulated clock starts at `start_ms` and runs `speed` times faster
     than the real one. Returns the number of packets written.
     """
-    started = now()
-    sent_until_ms = start_ms
+    clock = SimClock(simulator, start_ms, speed, now)
     written = 0
-    next_report = started + report_every_s
+    next_report = now() + report_every_s
     log("simulator_started", topic=topic, speed=speed, buses=len(simulator.scenario.buses))
     try:
         while not should_stop():
-            sim_now_ms = start_ms + int((now() - started) * speed * 1000)
+            command_time_ms = clock.sent_until_ms
+            from_ms, sim_now_ms = clock.span()
             if control is not None:
                 for message in control.poll(20, 0.0):
                     try:
                         command = json.loads(message.value)
                     except ValueError:
                         command = None
-                    delayed = simulator.apply_command(command, sent_until_ms)
+                    delayed = simulator.apply_command(command, command_time_ms)
                     log("simulator_command", accepted=bool(delayed), trips=delayed)
-            for _ts_ms, imei, line in simulator.packets(sent_until_ms, sim_now_ms):
+            for _ts_ms, imei, line in simulator.packets(from_ms, sim_now_ms):
                 sink.send(Message(topic, imei, line))
                 written += 1
-            sent_until_ms = sim_now_ms
             if now() >= next_report:
                 next_report = now() + report_every_s
                 sink.flush()  # also brings a delivery failure to the surface

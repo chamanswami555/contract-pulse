@@ -10,7 +10,7 @@ paise (1 rupee = 100 paise), never a float.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, ClassVar
 
 SCHEMA_VERSION = 1
@@ -108,6 +108,9 @@ class KpiState(Event):
     trips_left: int
     best_possible_pct: str
     best_possible_damages_paise: int
+    # How far the engine had read its input when it wrote this state:
+    # partition number (as text) -> offset of the last trip fact counted.
+    source_offsets: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

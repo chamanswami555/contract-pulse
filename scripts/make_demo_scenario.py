@@ -31,6 +31,9 @@ OPENING_ON_TIME_SHARE = 0.87
 # Faults of the base demo: a blocked depot gate early in the morning.
 GATE_BLOCK_FROM = "06:10"
 GATE_BLOCK_TO = "06:40"
+# Later days: about one start in ten is late, so the depot stays close to the line.
+DAILY_LATE_SHARE = 0.105
+DAILY_SAVED_SHARE = 0.04
 LATE_DELAY_S = 420  # 7 minutes: after the relaxation of 5 minutes
 SAVED_DELAY_S = 200  # warned at 2 minutes, leaves before the relaxation ends
 
@@ -80,6 +83,11 @@ def body(month: tuple[int, int, int], faults: list[tuple[str, int]]) -> str:
         f"scheduled_trips = {month[0]}",
         f"opening_trips_due = {month[1]}",
         f"opening_trips_on_time = {month[2]}",
+        "",
+        "# From the second day on, a fixed share of the trips starts late (see the simulator).",
+        "[daily_faults]",
+        f"late_share = {DAILY_LATE_SHARE}",
+        f"saved_share = {DAILY_SAVED_SHARE}",
     ]
     for number in range(ROUTES):
         lines += [

@@ -20,6 +20,8 @@ from types import FrameType
 from contract_pulse.config import (
     STAGE_ROLES,
     ConfigError,
+    KafkaSettings,
+    Settings,
     load_env_file,
     load_kafka_settings,
     load_settings,
@@ -27,6 +29,7 @@ from contract_pulse.config import (
 )
 from contract_pulse.contract import ContractError, load_contract
 from contract_pulse.engine import rupees
+from contract_pulse.events import KpiState, from_json
 from contract_pulse.pipeline import LocalPipeline
 from contract_pulse.scenario import Scenario, ScenarioError, load_scenario
 
@@ -96,6 +99,29 @@ class _StopFlag:
         return self.stop
 
 
+def _saved_money_states(kafka: KafkaSettings, settings: Settings) -> list[KpiState]:
+    """Read the money states that are still in the output topic (the engine's memory)."""
+    from contract_pulse.kafka_io import KafkaSource
+
+    source = KafkaSource(kafka, settings.topics.money_state, settings.group, replay=True)
+    states: list[KpiState] = []
+    idle = 0
+    try:
+        while idle < 3:
+            batch = source.poll(1000, 1.0)
+            idle = 0 if batch else idle + 1
+            for message in batch:
+                try:
+                    event = from_json(message.value)
+                except ValueError:
+                    continue
+                if isinstance(event, KpiState):
+                    states.append(event)
+    finally:
+        source.close()
+    return states
+
+
 def run_block(_args: argparse.Namespace) -> int:
     # The broker client is imported here, so `run-local` works without it.
     from contract_pulse.kafka_io import KafkaSink, KafkaSource, ensure_topics, partition_count
@@ -162,7 +188,12 @@ def run_block(_args: argparse.Namespace) -> int:
         }[settings.role]
         partitions = partition_count(kafka, input_topic)
         log_json("input_topic", topic=input_topic, partitions=partitions)
-        stage = build_stage(settings, contract, scenario, input_partitions=partitions)
+        saved = _saved_money_states(kafka, settings) if settings.role == "engine" else []
+        if settings.role == "engine":
+            log_json("engine_restore", states_read=len(saved))
+        stage = build_stage(
+            settings, contract, scenario, input_partitions=partitions, restore_from=saved
+        )
         # The gate keeps no state that matters, so it continues where it stopped.
         # The other stages rebuild their state by reading their topic from the start.
         source = KafkaSource(

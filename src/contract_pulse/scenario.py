@@ -19,6 +19,9 @@ from typing import Any
 from contract_pulse.geo import distance_m
 
 FAULT_KINDS = frozenset({"late_start"})
+DAY_MS = 86_400_000
+SERVICE_LEAD_S = 300
+SERVICE_TAIL_S = 900
 
 
 class ScenarioError(ValueError):
@@ -112,6 +115,8 @@ class Scenario:
     buses: tuple[Bus, ...]
     month: MonthOpening
     faults: tuple[Fault, ...]
+    daily_late_share: float = 0.0
+    daily_saved_share: float = 0.0
 
     def route(self, route_id: str) -> Route:
         for route in self.routes:
@@ -119,10 +124,27 @@ class Scenario:
                 return route
         raise KeyError(route_id)
 
-    def day_start_ms(self) -> int:
-        """Local midnight of the service date, as epoch milliseconds."""
+    def day_start_ms(self, day: int = 0) -> int:
+        """Local midnight of a service day, as epoch milliseconds.
+
+        Day 0 is the service date of the file; day 1 is the day after it.
+        """
         midnight = datetime.combine(self.service_date, datetime.min.time(), tzinfo=UTC)
-        return int((midnight - timedelta(minutes=self.utc_offset_minutes)).timestamp() * 1000)
+        first = int((midnight - timedelta(minutes=self.utc_offset_minutes)).timestamp() * 1000)
+        return first + day * DAY_MS
+
+    def day_index(self, ts_ms: int) -> int:
+        """The service day a moment belongs to (0 for the first day)."""
+        return (ts_ms - self.day_start_ms()) // DAY_MS
+
+    def service_window_ms(self, day: int) -> tuple[int, int]:
+        """From a little before the first start of a day to a little after its last trip."""
+        start = self.day_start_ms(day)
+        longest_run_s = max(scheduled_run_s(route) for route in self.routes)
+        return (
+            start + (self.first_start_s - SERVICE_LEAD_S) * 1000,
+            start + (self.last_start_s + longest_run_s + SERVICE_TAIL_S) * 1000,
+        )
 
     def month_key(self, ts_ms: int) -> str:
         """Contract month of a moment, in the depot's local time, as YYYY-MM."""
@@ -151,6 +173,14 @@ def _clock(text: str, where: str) -> int:
     if not 0 <= value < 86400:
         raise ScenarioError(f"{where}: '{text}' is not a time of day")
     return value
+
+
+def _share(table: dict[str, Any], key: str) -> float:
+    """A share of the trips, 0 to 0.5. Missing means none."""
+    value = table.get(key, 0.0)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 0.5:
+        raise ScenarioError(f"daily_faults: '{key}' must be a number from 0 to 0.5")
+    return float(value)
 
 
 def _route(table: dict[str, Any]) -> Route:
@@ -211,6 +241,9 @@ def parse_scenario(data: dict[str, Any]) -> Scenario:
     if opening.scheduled_trips < opening.opening_trips_due:
         raise ScenarioError("month: scheduled trips are fewer than the trips already due")
 
+    daily = data.get("daily_faults", {})
+    if not isinstance(daily, dict):
+        raise ScenarioError("daily_faults: must be a table")
     faults = tuple(
         Fault(
             trip_id=_need(f, "trip_id", str, "fault"),
@@ -251,6 +284,8 @@ def parse_scenario(data: dict[str, Any]) -> Scenario:
         buses=buses,
         month=opening,
         faults=faults,
+        daily_late_share=_share(daily, "late_share"),
+        daily_saved_share=_share(daily, "saved_share"),
     )
 
 
@@ -264,13 +299,14 @@ def scheduled_run_s(route: Route) -> int:
     return math.ceil(route.run_seconds() / 60) * 60
 
 
-def build_plan(scenario: Scenario) -> list[Trip]:
-    """The deployment plan of the service date, sorted by scheduled start.
+def build_plan(scenario: Scenario, day: int = 0) -> list[Trip]:
+    """The deployment plan of one service day, sorted by scheduled start.
 
     The buses of a route start one headway apart from the first stop. Each bus
     then runs out and back, with a layover at each end, until the last start.
     """
-    day_start_ms = scenario.day_start_ms()
+    day_start_ms = scenario.day_start_ms(day)
+    day_text = f"{scenario.service_date + timedelta(days=day):%Y%m%d}"
     plan: list[Trip] = []
     for route in scenario.routes:
         buses = [bus for bus in scenario.buses if bus.route_id == route.route_id]
@@ -293,7 +329,7 @@ def build_plan(scenario: Scenario) -> list[Trip]:
                 number += 1
                 plan.append(
                     Trip(
-                        trip_id=f"{scenario.service_date:%Y%m%d}-{route.route_id}-{bus.bus_id}-{number:02d}",
+                        trip_id=f"{day_text}-{route.route_id}-{bus.bus_id}-{number:02d}",
                         bus_id=bus.bus_id,
                         route_id=route.route_id,
                         depot_id=scenario.depot_id,

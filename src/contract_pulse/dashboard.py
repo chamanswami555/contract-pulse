@@ -19,11 +19,12 @@ import uvicorn
 from contract_pulse.board import Board
 from contract_pulse.config import KafkaSettings, Settings
 from contract_pulse.contract import Contract
-from contract_pulse.events import Position, from_json
+from contract_pulse.events import from_json
 from contract_pulse.kafka_io import KafkaSink, KafkaSource
 from contract_pulse.pipeline import LocalPipeline
 from contract_pulse.runner import Log, Source, log_json
 from contract_pulse.scenario import Scenario
+from contract_pulse.simulator import SimClock
 from contract_pulse.stages import Message
 from contract_pulse.web import create_app
 
@@ -69,30 +70,23 @@ def serve_preview(
     For a look at the screen on a laptop. It binds to this machine only.
     """
     pipeline = LocalPipeline(contract, scenario)
-    board = Board()
+    board = Board(scenario.utc_offset_minutes)
     stop = threading.Event()
     commands: list[dict[str, Any]] = []
     lock = threading.Lock()
 
     def run() -> None:
-        started = time.monotonic()
-        sent_until_ms = start_ms
+        clock = SimClock(pipeline.simulator, start_ms, speed)
         while not stop.is_set():
-            sim_now_ms = start_ms + int((time.monotonic() - started) * speed * 1000)
             with lock:
                 pending, commands[:] = list(commands), []
             for command in pending:
-                pipeline.simulator.apply_command(command, sent_until_ms)
-            for _ts, _imei, line in pipeline.simulator.packets(sent_until_ms, sim_now_ms):
-                checked = pipeline.gate.process(line)
-                board.apply(checked)
-                for trip_event in (
-                    pipeline.matcher.on_position(checked) if isinstance(checked, Position) else []
-                ):
-                    board.apply(trip_event)
-                    for out in pipeline.engine.on_trip_event(trip_event):
-                        board.apply(out)
-            sent_until_ms = sim_now_ms
+                pipeline.simulator.apply_command(command, clock.sent_until_ms)
+            from_ms, to_ms = clock.span()
+            for _ts, _imei, line in pipeline.simulator.packets(from_ms, to_ms):
+                checked, facts, written = pipeline.step(line)
+                for item in (checked, *facts, *written):
+                    board.apply(item)
             time.sleep(0.2)
 
     def publish(command: dict[str, Any]) -> None:
@@ -119,7 +113,7 @@ def serve(
     *,
     control_ready: bool = True,
 ) -> int:
-    board = Board()
+    board = Board(scenario.utc_offset_minutes)
     topics = settings.topics
     sources: list[Source] = [
         KafkaSource(kafka, topic, settings.group, replay=True)

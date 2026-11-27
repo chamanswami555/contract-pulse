@@ -129,6 +129,7 @@ class KafkaSource:
                     key=(record.key() or b"").decode("utf-8", "replace"),
                     value=(record.value() or b"").decode("utf-8", "replace"),
                     partition=record.partition() or 0,
+                    offset=offset if (offset := record.offset()) is not None else -1,
                 )
             )
         return messages

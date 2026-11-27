@@ -7,11 +7,17 @@ gives the same stream, on every machine and on every replay.
 A fault changes what a bus does (for example: it starts a trip late). The
 simulator never writes a result such as "late"; the pipeline must find that
 out from the positions alone.
+
+The generator runs day after day. Day 0 follows the faults written in the
+scenario file. Every later day gets its own faults, chosen from the trip ids
+with a fixed rule, so each day differs and each day is the same on a replay.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import time
+import zlib
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from contract_pulse.ais140 import LocationPacket, encode
@@ -21,6 +27,8 @@ from contract_pulse.scenario import Bus, Fault, Route, Scenario, Stop, Trip, bui
 IGNITION_LEAD_MS = 300_000
 MAX_COMMAND_TRIPS = 50
 MAX_COMMAND_DELAY_S = 3600
+DAILY_LATE_DELAY_S = (360, 600)  # after the relaxation: counted late
+DAILY_SAVED_DELAY_S = (150, 280)  # warned, and away before the relaxation ends
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +66,19 @@ def actual_times(
     return actual
 
 
+def daily_delay_s(trip_id: str, late_share: float, saved_share: float) -> int:
+    """The delay a trip of a later day gets, from its id alone (0 for most trips)."""
+    draw = zlib.crc32(trip_id.encode("ascii")) / 2**32
+    spread = zlib.crc32(b"spread:" + trip_id.encode("ascii")) / 2**32
+    if draw < late_share:
+        low, high = DAILY_LATE_DELAY_S
+    elif draw < late_share + saved_share:
+        low, high = DAILY_SAVED_DELAY_S
+    else:
+        return 0
+    return low + int(spread * (high - low))
+
+
 def _on_route(route: Route, outbound: bool, elapsed_s: float) -> tuple[float, float, float, float]:
     """Position, speed and heading `elapsed_s` seconds after the start of a trip."""
     stops: tuple[Stop, ...] = route.stops if outbound else route.stops[::-1]
@@ -78,26 +99,84 @@ def _on_route(route: Route, outbound: bool, elapsed_s: float) -> tuple[float, fl
     return last.lat, last.lon, 0.0, 0.0
 
 
+class SimClock:
+    """The simulated clock: `speed` times real time, with no time spent on the night."""
+
+    def __init__(
+        self,
+        simulator: Simulator,
+        start_ms: int,
+        speed: float,
+        now: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._simulator = simulator
+        self._speed = speed
+        self._now = now
+        self._base_real = now()
+        self._base_sim_ms = simulator.skip_night(start_ms)
+        self.sent_until_ms = self._base_sim_ms
+
+    def span(self) -> tuple[int, int]:
+        """The next piece of simulated time to generate, as (from, to).
+
+        When the service of a day is over, the clock jumps to the start of
+        the next day's service and the piece is empty for that one call.
+        """
+        sim_now_ms = self._base_sim_ms + int((self._now() - self._base_real) * self._speed * 1000)
+        target_ms = self._simulator.skip_night(sim_now_ms)
+        if target_ms > sim_now_ms:
+            self._base_sim_ms, self._base_real = target_ms, self._now()
+            self.sent_until_ms = target_ms
+            return target_ms, target_ms
+        from_ms, self.sent_until_ms = self.sent_until_ms, sim_now_ms
+        return from_ms, sim_now_ms
+
+
 class Simulator:
     """Makes the location packets of every bus of a scenario."""
 
     def __init__(self, scenario: Scenario, *, min_turnaround_s: int = 60) -> None:
         self.scenario = scenario
-        self.plan = build_plan(scenario)
         self._min_turnaround_s = min_turnaround_s
         self._day_start_ms = scenario.day_start_ms()
         self._delays: dict[str, int] = {}
+        self._days: dict[int, list[Trip]] = {}
         self._trips_by_bus: dict[str, list[Trip]] = {bus.bus_id: [] for bus in scenario.buses}
-        for trip in self.plan:
-            self._trips_by_bus[trip.bus_id].append(trip)
-        self._bus_by_trip = {trip.trip_id: trip.bus_id for trip in self.plan}
-        self._actual: dict[str, list[ActualTrip]] = {}
+        self._bus_by_trip: dict[str, str] = {}
+        self._actual: dict[str, list[ActualTrip]] = {bus.bus_id: [] for bus in scenario.buses}
         self._by_phase: dict[int, list[Bus]] = {}
+        self._windows: dict[int, tuple[int, int]] = {}
         for bus in scenario.buses:
             self._by_phase.setdefault(self._phase_s(bus), []).append(bus)
-            self._recompute(bus.bus_id)
+        self.ensure_day(0)
         for fault in scenario.faults:
             self.add_fault(fault)
+
+    @property
+    def plan(self) -> list[Trip]:
+        """Every trip of the days loaded so far, sorted by scheduled start."""
+        return [trip for day in sorted(self._days) for trip in self._days[day]]
+
+    def ensure_day(self, day: int) -> None:
+        """Load the plan of a day, and of every day before it, if not yet loaded."""
+        for index in range(0, day + 1):
+            if index in self._days:
+                continue
+            trips = build_plan(self.scenario, index)
+            self._days[index] = trips
+            for trip in trips:
+                self._trips_by_bus[trip.bus_id].append(trip)
+                self._bus_by_trip[trip.trip_id] = trip.bus_id
+                if index > 0:
+                    delay_s = daily_delay_s(
+                        trip.trip_id,
+                        self.scenario.daily_late_share,
+                        self.scenario.daily_saved_share,
+                    )
+                    if delay_s:
+                        self._delays[trip.trip_id] = delay_s
+            for bus in self.scenario.buses:
+                self._recompute(bus.bus_id)
 
     def _phase_s(self, bus: Bus) -> int:
         """Buses report at different seconds, so packets do not come in bursts."""
@@ -108,8 +187,6 @@ class Simulator:
         if trips:
             route = self.scenario.route(trips[0].route_id)
             self._actual[bus_id] = actual_times(trips, route, self._delays, self._min_turnaround_s)
-        else:
-            self._actual[bus_id] = []
 
     def add_fault(self, fault: Fault, *, now_ms: int | None = None) -> None:
         """Put a fault on a trip. With `now_ms`, refuses a trip that has already started."""
@@ -127,6 +204,26 @@ class Simulator:
 
     def actual_trips(self, bus_id: str) -> list[ActualTrip]:
         return list(self._actual[bus_id])
+
+    def _window(self, day: int) -> tuple[int, int]:
+        if day not in self._windows:
+            self._windows[day] = self.scenario.service_window_ms(day)
+        return self._windows[day]
+
+    def skip_night(self, ts_ms: int) -> int:
+        """The next moment worth simulating.
+
+        Inside the service hours of a day this is the moment itself. After
+        the last trip of a day it is the start of the next day's service:
+        the generator does not spend real time on a depot that sleeps.
+        """
+        day = max(0, self.scenario.day_index(ts_ms))
+        opens_ms, closes_ms = self._window(day)
+        if ts_ms < opens_ms:
+            return opens_ms
+        if ts_ms <= closes_ms:
+            return ts_ms
+        return self._window(day + 1)[0]
 
     def apply_command(self, command: object, now_ms: int) -> list[str]:
         """Apply one demo command. Returns the ids of the trips it delayed.
@@ -147,13 +244,14 @@ class Simulator:
             return []
         if not 1 <= count <= MAX_COMMAND_TRIPS or not 1 <= delay_s <= MAX_COMMAND_DELAY_S:
             return []
+        self.ensure_day(max(0, self.scenario.day_index(now_ms)) + 1)
         changed: list[str] = []
         for trip in self.plan:
             if len(changed) == count:
                 break
-            if trip.route_id != route_id or trip.trip_id in self._delays:
+            if trip.route_id != route_id or trip.scheduled_start_ms <= now_ms:
                 continue
-            if trip.scheduled_start_ms <= now_ms:
+            if trip.trip_id in self._delays:  # already held back: take the next one
                 continue
             try:
                 self.add_fault(Fault(trip.trip_id, "late_start", delay_s), now_ms=now_ms)
@@ -167,10 +265,10 @@ class Simulator:
         actual = self._actual[bus.bus_id]
         route = self.scenario.route(bus.route_id)
         parked = route.stops[0]
-        next_start_ms: int | None = None
+        upcoming: ActualTrip | None = None
         for item in actual:
             if ts_ms < item.start_ms:
-                next_start_ms = item.start_ms
+                upcoming = item
                 break
             if ts_ms < item.end_ms:
                 lat, lon, speed, heading = _on_route(
@@ -178,7 +276,13 @@ class Simulator:
                 )
                 return BusState(lat, lon, speed, heading, ignition=True)
             parked = item.trip.destination
-        ignition = next_start_ms is not None and next_start_ms - ts_ms <= IGNITION_LEAD_MS
+        if upcoming is not None:
+            # After a trip the bus waits where it arrived. Once the service of the
+            # next trip's day has opened, it stands at that trip's first stop.
+            day = self.scenario.day_index(upcoming.trip.scheduled_start_ms)
+            if ts_ms >= self._window(day)[0]:
+                parked = upcoming.trip.origin
+        ignition = upcoming is not None and upcoming.start_ms - ts_ms <= IGNITION_LEAD_MS
         return BusState(parked.lat, parked.lon, 0.0, 0.0, ignition=ignition)
 
     def packets(self, from_ms: int, to_ms: int) -> Iterator[tuple[int, str, str]]:
@@ -186,6 +290,7 @@ class Simulator:
 
         Yields (time in ms, device IMEI, packet line).
         """
+        self.ensure_day(max(0, self.scenario.day_index(to_ms)) + 1)
         interval = self.scenario.packet_interval_s
         first_s = -(-(from_ms - self._day_start_ms) // 1000)  # ceiling division
         last_s = -(-(to_ms - self._day_start_ms) // 1000)

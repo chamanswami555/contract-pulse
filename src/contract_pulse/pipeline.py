@@ -2,7 +2,8 @@
 
 On the platform each stage is its own block and the messages move over
 topics. This module joins the same stage objects directly. It is used by the
-tests and by the local run, so the logic can be checked without a broker.
+tests, by the local run and by the local preview of the screen, so the logic
+can be checked without a broker.
 """
 
 from __future__ import annotations
@@ -12,10 +13,19 @@ from dataclasses import dataclass, field
 
 from contract_pulse.contract import Contract
 from contract_pulse.engine import Engine
-from contract_pulse.events import Alert, Event, KpiState, LedgerEntry, Position, TripEvent
+from contract_pulse.events import (
+    Alert,
+    Event,
+    KpiState,
+    LedgerEntry,
+    Position,
+    Rejected,
+    TripEvent,
+)
 from contract_pulse.gate import Gate
 from contract_pulse.scenario import Scenario
 from contract_pulse.simulator import Simulator
+from contract_pulse.stages import PlanFeeder
 from contract_pulse.trips import TripMatcher
 
 
@@ -35,22 +45,25 @@ class LocalPipeline:
         self.simulator = Simulator(scenario)
         self.gate = Gate(scenario)
         self.matcher = TripMatcher(
-            self.simulator.plan, relaxation_s=rule.relaxation_s, warn_after_s=rule.warn_after_s
+            [], relaxation_s=rule.relaxation_s, warn_after_s=rule.warn_after_s
         )
+        self.feeder = PlanFeeder(scenario, self.matcher)
         self.engine = Engine(contract, scenario)
         self.result = RunResult()
 
-    def feed(self, raw: str) -> list[Event]:
-        """Push one raw line through all stages. Returns what the engine wrote."""
+    def step(self, raw: str) -> tuple[Position | Rejected, list[TripEvent], list[Event]]:
+        """Push one raw line through all stages. Returns what each stage wrote."""
         self.result.packets += 1
         checked = self.gate.process(raw)
         if not isinstance(checked, Position):
             self.result.rejected[checked.reason] += 1
-            return []
+            return checked, [], []
+        self.feeder.reach(checked.ts_ms)
+        facts = self.matcher.on_position(checked)
         written: list[Event] = []
-        for trip_event in self.matcher.on_position(checked):
-            self.result.trip_events.append(trip_event)
-            for out in self.engine.on_trip_event(trip_event):
+        for fact in facts:
+            self.result.trip_events.append(fact)
+            for out in self.engine.on_trip_event(fact):
                 written.append(out)
                 if isinstance(out, KpiState):
                     self.result.kpi_states.append(out)
@@ -58,7 +71,11 @@ class LocalPipeline:
                     self.result.ledger.append(out)
                 elif isinstance(out, Alert):
                     self.result.alerts.append(out)
-        return written
+        return checked, facts, written
+
+    def feed(self, raw: str) -> list[Event]:
+        """Push one raw line through all stages. Returns what the engine wrote."""
+        return self.step(raw)[2]
 
     def run(self, from_ms: int, to_ms: int) -> RunResult:
         """Generate the packets of a time span and push them through."""
