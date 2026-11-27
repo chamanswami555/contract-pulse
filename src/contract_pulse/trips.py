@@ -55,6 +55,7 @@ class TripMatcher:
         self._queue_by_bus: dict[str, list[_TripState]] = {}
         self._next_by_bus: dict[str, int] = {}
         self._last_ts_by_bus: dict[str, int] = {}
+        self._stream_start_ms: int | None = None
         self._newest_ms = 0
         self._warn_timers: list[tuple[int, str]] = []
         self._close_timers: list[tuple[int, str]] = []
@@ -74,6 +75,8 @@ class TripMatcher:
     def on_position(self, position: Position) -> list[TripEvent]:
         """Take one position. Returns the trip facts it settles, oldest first."""
         events: list[TripEvent] = []
+        if self._stream_start_ms is None:
+            self._begin(position.ts_ms)
         # A packet older than the last one of the same bus cannot move the bus.
         in_order = position.ts_ms >= self._last_ts_by_bus.get(position.bus_id, 0)
         if position.fix and in_order:
@@ -85,6 +88,21 @@ class TripMatcher:
         self._watermark_ms = max(self._watermark_ms, position.ts_ms - self._lateness_ms)
         events.extend(self._fire_timers())
         return events
+
+    def _begin(self, first_ts_ms: int) -> None:
+        """Set aside the trips that were planned to start before the stream began.
+
+        Nobody watched those starts, so they get no result, on time or late:
+        no data is not the same as a late bus.
+        """
+        self._stream_start_ms = first_ts_ms
+        for bus_id, queue in self._queue_by_bus.items():
+            index = 0
+            while index < len(queue) and queue[index].trip.scheduled_start_ms < first_ts_ms:
+                queue[index].departed = True
+                queue[index].result_sent = True
+                index += 1
+            self._next_by_bus[bus_id] = index
 
     def _current(self, bus_id: str) -> _TripState | None:
         queue = self._queue_by_bus.get(bus_id)

@@ -135,3 +135,14 @@ def test_a_position_without_a_gps_fix_cannot_start_a_trip() -> None:
 def test_a_bus_must_be_seen_at_the_stop_before_it_can_leave_it() -> None:
     m = matcher([trip(1, "B1", START)])
     assert feed(m, [position("B1", 20, AWAY, 22)]) == []
+
+
+def test_a_trip_planned_before_the_stream_began_gets_no_result() -> None:
+    """The stream starts 10 minutes after trip 1 was due: nobody saw that start."""
+    m = matcher([trip(1, "B1", START), trip(2, "B1", START + 3_600_000)])
+    waiting = [position("B1", s, AT_STOP, 0) for s in range(600, 1200, 10)]
+    assert feed(m, waiting) == []
+    # The next trip of the same bus is watched as usual.
+    at_stop = [position("B1", 3590, AT_STOP, 0)]
+    events = feed(m, [*at_stop, position("B1", 3620, AWAY, 22)])
+    assert kinds(events) == [("T2", "start_result", True)]
