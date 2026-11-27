@@ -33,7 +33,7 @@ def test_every_variable_is_well_formed() -> None:
         expected = TYPES[str(variable["variable_type"])]
         assert type(variable["default_value"]) is expected
         assert type(variable["mandatory"]) is bool
-        assert 0 < len(str(variable["about_variable"])) <= 98
+        assert 0 < len(str(variable["about_variable"])) <= 45  # the platform refuses more
 
 
 @pytest.mark.parametrize("role", ROLES)
