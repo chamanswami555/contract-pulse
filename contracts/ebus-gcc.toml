@@ -1,0 +1,34 @@
+# A SYNTHETIC contract for the demo.
+#
+# The shape of each rule follows a public tender: the Gross Cost Contract for
+# electric buses of the PM E-DRIVE scheme (concession agreement, Article 20,
+# "Key Performance Indicators"). The clause numbers point to that text.
+# The money values (rate, kilometres) are our own demo values, close to public
+# benchmarks. This file is not the contract of any real operator.
+
+id = "ebus-gcc-demo"
+title = "Electric bus Gross Cost Contract (synthetic demo values)"
+source = "Rule shapes: PM E-DRIVE electric bus Gross Cost Contract, Article 20 (public tender). Values: synthetic."
+
+[fees]
+# Monthly Fees of a depot = buses x rate x assured kilometres.
+rate_paise_per_km = 5500            # Rs 55.00 for each kilometre
+assured_km_per_bus_month = 6000     # 72,000 km for each bus in a year
+
+[caps]
+kpi_damages_pct = 10.0              # clause 20.10: damages for the indicators, cap in % of Monthly Fees
+incentives_pct = 5.0                # cap on incentives in % of Monthly Fees
+
+[[kpis]]
+id = "start_punctuality"
+clause = "20.4"
+title = "Start Punctuality"
+guaranteed_pct = 90.0               # 20.4.4: 90% of trips start on time in a month
+relaxation_s = 300                  # 20.4.3: 5 minutes of relaxation on the start time
+warn_after_s = 120                  # our own setting: warn when a bus is 2 minutes late and still at the stop
+damages_pct_of_fees_per_pct = 1.0   # 20.4.5: 1% of Monthly Fees for every 1% below the guaranteed level
+incentive_pct_of_fees_per_pct = 0.05  # 20.4.6: 0.05% of Monthly Fees for every 1% above it
+# The clause says "for every 1% reduction". It does not say what a part of a
+# percent costs. "pro_rata" charges each part of a percent; "full_percent"
+# charges only whole percents. The engine supports both readings.
+step_mode = "pro_rata"

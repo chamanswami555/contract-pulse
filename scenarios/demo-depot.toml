@@ -1,0 +1,193 @@
+# A SYNTHETIC depot for the demo. No stop, bus or figure here is real.
+# Written by scripts/make_demo_scenario.py. Do not edit by hand.
+
+name = "demo-depot"
+service_date = "2026-11-28"
+utc_offset_minutes = 330
+packet_interval_s = 10
+
+[depot]
+id = "D1"
+name = "Depot 1 (synthetic)"
+buses = 100
+
+[timetable]
+first_start = "06:00"
+last_start = "20:00"
+layover_s = 420
+
+# Month-to-date figures from before the simulated day (synthetic).
+[month]
+scheduled_trips = 49200
+opening_trips_due = 44280
+opening_trips_on_time = 39855
+
+[[routes]]
+id = "R1"
+cruise_kmh = 22.0
+dwell_s = 20
+stops = [
+  { id = "R1-01", name = "Route 1 stop 1", lat = 12.95, lon = 77.6 },
+  { id = "R1-02", name = "Route 1 stop 2", lat = 12.958441, lon = 77.603153 },
+  { id = "R1-03", name = "Route 1 stop 3", lat = 12.964816, lon = 77.609647 },
+  { id = "R1-04", name = "Route 1 stop 4", lat = 12.973547, lon = 77.611817 },
+  { id = "R1-05", name = "Route 1 stop 5", lat = 12.982517, lon = 77.611311 },
+  { id = "R1-06", name = "Route 1 stop 6", lat = 12.990105, lon = 77.616244 },
+  { id = "R1-07", name = "Route 1 stop 7", lat = 12.996991, lon = 77.622166 },
+  { id = "R1-08", name = "Route 1 stop 8", lat = 13.005965, lon = 77.622568 },
+  { id = "R1-09", name = "Route 1 stop 9", lat = 13.01492, lon = 77.623299 },
+  { id = "R1-10", name = "Route 1 stop 10", lat = 13.02165, lon = 77.629406 },
+  { id = "R1-11", name = "Route 1 stop 11", lat = 13.029436, lon = 77.634005 },
+  { id = "R1-12", name = "Route 1 stop 12", lat = 13.038397, lon = 77.633356 },
+  { id = "R1-13", name = "Route 1 stop 13", lat = 13.04702, lon = 77.63594 },
+  { id = "R1-14", name = "Route 1 stop 14", lat = 13.053373, lon = 77.64246 },
+  { id = "R1-15", name = "Route 1 stop 15", lat = 13.06195, lon = 77.6452 },
+]
+
+[[routes]]
+id = "R2"
+cruise_kmh = 22.0
+dwell_s = 20
+stops = [
+  { id = "R2-01", name = "Route 2 stop 1", lat = 12.95, lon = 77.6 },
+  { id = "R2-02", name = "Route 2 stop 2", lat = 12.946485, lon = 77.608482 },
+  { id = "R2-03", name = "Route 2 stop 3", lat = 12.944512, lon = 77.617475 },
+  { id = "R2-04", name = "Route 2 stop 4", lat = 12.947847, lon = 77.626034 },
+  { id = "R2-05", name = "Route 2 stop 5", lat = 12.948247, lon = 77.635242 },
+  { id = "R2-06", name = "Route 2 stop 6", lat = 12.944174, lon = 77.643457 },
+  { id = "R2-07", name = "Route 2 stop 7", lat = 12.944155, lon = 77.652675 },
+  { id = "R2-08", name = "Route 2 stop 8", lat = 12.94759, lon = 77.661192 },
+  { id = "R2-09", name = "Route 2 stop 9", lat = 12.946001, lon = 77.670264 },
+  { id = "R2-10", name = "Route 2 stop 10", lat = 12.942294, lon = 77.67866 },
+  { id = "R2-11", name = "Route 2 stop 11", lat = 12.944154, lon = 77.687677 },
+  { id = "R2-12", name = "Route 2 stop 12", lat = 12.946747, lon = 77.696503 },
+  { id = "R2-13", name = "Route 2 stop 13", lat = 12.943559, lon = 77.70512 },
+  { id = "R2-14", name = "Route 2 stop 14", lat = 12.941093, lon = 77.713983 },
+  { id = "R2-15", name = "Route 2 stop 15", lat = 12.944221, lon = 77.722623 },
+]
+
+[[routes]]
+id = "R3"
+cruise_kmh = 22.0
+dwell_s = 20
+stops = [
+  { id = "R3-01", name = "Route 3 stop 1", lat = 12.95, lon = 77.6 },
+  { id = "R3-02", name = "Route 3 stop 2", lat = 12.941079, lon = 77.598919 },
+  { id = "R3-03", name = "Route 3 stop 3", lat = 12.933241, lon = 77.603422 },
+  { id = "R3-04", name = "Route 3 stop 4", lat = 12.925911, lon = 77.608751 },
+  { id = "R3-05", name = "Route 3 stop 5", lat = 12.916935, lon = 77.608393 },
+  { id = "R3-06", name = "Route 3 stop 6", lat = 12.907954, lon = 77.608615 },
+  { id = "R3-07", name = "Route 3 stop 7", lat = 12.900875, lon = 77.614287 },
+  { id = "R3-08", name = "Route 3 stop 8", lat = 12.89273, lon = 77.618176 },
+  { id = "R3-09", name = "Route 3 stop 9", lat = 12.883841, lon = 77.616845 },
+  { id = "R3-10", name = "Route 3 stop 10", lat = 12.875099, lon = 77.618966 },
+  { id = "R3-11", name = "Route 3 stop 11", lat = 12.868319, lon = 77.625011 },
+  { id = "R3-12", name = "Route 3 stop 12", lat = 12.859541, lon = 77.626966 },
+  { id = "R3-13", name = "Route 3 stop 13", lat = 12.850646, lon = 77.625679 },
+  { id = "R3-14", name = "Route 3 stop 14", lat = 12.842567, lon = 77.62971 },
+  { id = "R3-15", name = "Route 3 stop 15", lat = 12.835438, lon = 77.635314 },
+]
+
+[[routes]]
+id = "R4"
+cruise_kmh = 22.0
+dwell_s = 20
+stops = [
+  { id = "R4-01", name = "Route 4 stop 1", lat = 12.95, lon = 77.6 },
+  { id = "R4-02", name = "Route 4 stop 2", lat = 12.945445, lon = 77.592056 },
+  { id = "R4-03", name = "Route 4 stop 3", lat = 12.937745, lon = 77.587308 },
+  { id = "R4-04", name = "Route 4 stop 4", lat = 12.933106, lon = 77.579415 },
+  { id = "R4-05", name = "Route 4 stop 5", lat = 12.931585, lon = 77.570331 },
+  { id = "R4-06", name = "Route 4 stop 6", lat = 12.92544, lon = 77.563609 },
+  { id = "R4-07", name = "Route 4 stop 7", lat = 12.918002, lon = 77.55844 },
+  { id = "R4-08", name = "Route 4 stop 8", lat = 12.915048, lon = 77.549736 },
+  { id = "R4-09", name = "Route 4 stop 9", lat = 12.912583, lon = 77.540874 },
+  { id = "R4-10", name = "Route 4 stop 10", lat = 12.905366, lon = 77.535386 },
+  { id = "R4-11", name = "Route 4 stop 11", lat = 12.89879, lon = 77.529108 },
+  { id = "R4-12", name = "Route 4 stop 12", lat = 12.897049, lon = 77.520067 },
+  { id = "R4-13", name = "Route 4 stop 13", lat = 12.892995, lon = 77.511843 },
+  { id = "R4-14", name = "Route 4 stop 14", lat = 12.885322, lon = 77.507052 },
+  { id = "R4-15", name = "Route 4 stop 15", lat = 12.880192, lon = 77.499487 },
+]
+
+[[routes]]
+id = "R5"
+cruise_kmh = 22.0
+dwell_s = 20
+stops = [
+  { id = "R5-01", name = "Route 5 stop 1", lat = 12.95, lon = 77.6 },
+  { id = "R5-02", name = "Route 5 stop 2", lat = 12.952936, lon = 77.591289 },
+  { id = "R5-03", name = "Route 5 stop 3", lat = 12.956624, lon = 77.582883 },
+  { id = "R5-04", name = "Route 5 stop 4", lat = 12.96444, lon = 77.578339 },
+  { id = "R5-05", name = "Route 5 stop 5", lat = 12.970899, lon = 77.571933 },
+  { id = "R5-06", name = "Route 5 stop 6", lat = 12.972993, lon = 77.562969 },
+  { id = "R5-07", name = "Route 5 stop 7", lat = 12.978316, lon = 77.555543 },
+  { id = "R5-08", name = "Route 5 stop 8", lat = 12.986316, lon = 77.551351 },
+  { id = "R5-09", name = "Route 5 stop 9", lat = 12.991239, lon = 77.543639 },
+  { id = "R5-10", name = "Route 5 stop 10", lat = 12.993455, lon = 77.534705 },
+  { id = "R5-11", name = "Route 5 stop 11", lat = 13.000222, lon = 77.528642 },
+  { id = "R5-12", name = "Route 5 stop 12", lat = 13.007916, lon = 77.523882 },
+  { id = "R5-13", name = "Route 5 stop 13", lat = 13.011241, lon = 77.515317 },
+  { id = "R5-14", name = "Route 5 stop 14", lat = 13.014501, lon = 77.506726 },
+  { id = "R5-15", name = "Route 5 stop 15", lat = 13.022167, lon = 77.50192 },
+]
+
+[[faults]]
+trip_id = "20261128-R1-EB-011-01"
+kind = "late_start"
+delay_s = 420
+
+[[faults]]
+trip_id = "20261128-R2-EB-012-01"
+kind = "late_start"
+delay_s = 420
+
+[[faults]]
+trip_id = "20261128-R1-EB-016-01"
+kind = "late_start"
+delay_s = 420
+
+[[faults]]
+trip_id = "20261128-R2-EB-017-01"
+kind = "late_start"
+delay_s = 200
+
+[[faults]]
+trip_id = "20261128-R1-EB-021-01"
+kind = "late_start"
+delay_s = 420
+
+[[faults]]
+trip_id = "20261128-R2-EB-022-01"
+kind = "late_start"
+delay_s = 420
+
+[[faults]]
+trip_id = "20261128-R1-EB-026-01"
+kind = "late_start"
+delay_s = 420
+
+[[faults]]
+trip_id = "20261128-R2-EB-027-01"
+kind = "late_start"
+delay_s = 200
+
+[[faults]]
+trip_id = "20261128-R1-EB-031-01"
+kind = "late_start"
+delay_s = 420
+
+[[faults]]
+trip_id = "20261128-R2-EB-032-01"
+kind = "late_start"
+delay_s = 420
+
+[[faults]]
+trip_id = "20261128-R1-EB-036-01"
+kind = "late_start"
+delay_s = 420
+
+[[faults]]
+trip_id = "20261128-R2-EB-037-01"
+kind = "late_start"
+delay_s = 200

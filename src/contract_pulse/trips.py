@@ -1,0 +1,165 @@
+"""Stage 2, the trip matcher: positions in, facts about planned trips out.
+
+For start punctuality it answers one question for every planned trip: did the
+bus leave the first stop within the relaxation?
+
+Time here is event time: the time inside the packets, not the clock of the
+machine. The matcher keeps a watermark, "the stream has reached this moment",
+which is the newest packet time seen minus an allowed lateness. A decision
+that needs silence ("the bus has still not left") is taken when the watermark
+passes the deadline. So the same stream gives the same answers at any speed,
+live or replayed.
+"""
+
+from __future__ import annotations
+
+import heapq
+from dataclasses import dataclass
+
+from contract_pulse.events import Position, TripEvent
+from contract_pulse.geo import distance_m
+from contract_pulse.scenario import Trip
+
+AT_RISK = "start_at_risk"
+RESULT = "start_result"
+DEPARTED_LATE = "departed_late"
+
+
+@dataclass(slots=True)
+class _TripState:
+    trip: Trip
+    armed: bool = False
+    departed: bool = False
+    result_sent: bool = False
+
+
+class TripMatcher:
+    def __init__(
+        self,
+        plan: list[Trip],
+        *,
+        relaxation_s: int,
+        warn_after_s: int,
+        depart_radius_m: float = 30.0,
+        moving_kmh: float = 3.0,
+        early_allow_s: int = 120,
+        allowed_lateness_s: int = 30,
+    ) -> None:
+        self._relaxation_ms = relaxation_s * 1000
+        self._depart_radius_m = depart_radius_m
+        self._moving_kmh = moving_kmh
+        self._early_allow_ms = early_allow_s * 1000
+        self._lateness_ms = allowed_lateness_s * 1000
+        self._watermark_ms = 0
+        self._states: dict[str, _TripState] = {}
+        self._queue_by_bus: dict[str, list[_TripState]] = {}
+        self._next_by_bus: dict[str, int] = {}
+        self._last_ts_by_bus: dict[str, int] = {}
+        self._newest_ms = 0
+        self._warn_timers: list[tuple[int, str]] = []
+        self._close_timers: list[tuple[int, str]] = []
+        for trip in sorted(plan, key=lambda t: (t.scheduled_start_ms, t.trip_id)):
+            state = _TripState(trip)
+            self._states[trip.trip_id] = state
+            self._queue_by_bus.setdefault(trip.bus_id, []).append(state)
+            self._next_by_bus.setdefault(trip.bus_id, 0)
+            start = trip.scheduled_start_ms
+            heapq.heappush(self._warn_timers, (start + warn_after_s * 1000, trip.trip_id))
+            heapq.heappush(self._close_timers, (start + self._relaxation_ms, trip.trip_id))
+
+    @property
+    def watermark_ms(self) -> int:
+        return self._watermark_ms
+
+    def on_position(self, position: Position) -> list[TripEvent]:
+        """Take one position. Returns the trip facts it settles, oldest first."""
+        events: list[TripEvent] = []
+        # A packet older than the last one of the same bus cannot move the bus.
+        in_order = position.ts_ms >= self._last_ts_by_bus.get(position.bus_id, 0)
+        if position.fix and in_order:
+            self._last_ts_by_bus[position.bus_id] = position.ts_ms
+            departure = self._check_departure(position)
+            if departure is not None:
+                events.append(departure)
+        self._newest_ms = max(self._newest_ms, position.ts_ms)
+        self._watermark_ms = max(self._watermark_ms, position.ts_ms - self._lateness_ms)
+        events.extend(self._fire_timers())
+        return events
+
+    def _current(self, bus_id: str) -> _TripState | None:
+        queue = self._queue_by_bus.get(bus_id)
+        if queue is None:
+            return None
+        index = self._next_by_bus[bus_id]
+        return queue[index] if index < len(queue) else None
+
+    def _check_departure(self, position: Position) -> TripEvent | None:
+        state = self._current(position.bus_id)
+        if state is None:
+            return None
+        trip = state.trip
+        if position.ts_ms < trip.scheduled_start_ms - self._early_allow_ms:
+            return None
+        away_m = distance_m(position.lat, position.lon, trip.origin.lat, trip.origin.lon)
+        if away_m <= self._depart_radius_m:
+            state.armed = True
+            return None
+        if not state.armed or position.speed_kmh < self._moving_kmh:
+            return None
+
+        state.departed = True
+        self._next_by_bus[position.bus_id] += 1
+        delay_ms = position.ts_ms - trip.scheduled_start_ms
+        delay_s = max(0, delay_ms // 1000)
+        if state.result_sent:
+            return self._event(DEPARTED_LATE, trip, position.ts_ms, None, delay_s, "departed")
+        state.result_sent = True
+        on_time = delay_ms <= self._relaxation_ms
+        return self._event(RESULT, trip, position.ts_ms, on_time, delay_s, "departed")
+
+    def _fire_timers(self) -> list[TripEvent]:
+        """Settle what the passing of time settles.
+
+        A warning is advice, so it fires on the newest packet time, at once.
+        A result is final, so it waits for the watermark: a packet that is a
+        little late can still show that the bus left in time.
+        A deadline is passed only when the clock is strictly after it: a bus
+        that leaves exactly at the end of the relaxation is on time.
+        """
+        events: list[TripEvent] = []
+        while self._warn_timers and self._warn_timers[0][0] < self._newest_ms:
+            due_ms, trip_id = heapq.heappop(self._warn_timers)
+            state = self._states[trip_id]
+            if not state.departed and not state.result_sent:
+                events.append(self._event(AT_RISK, state.trip, due_ms, None, None, "not_departed"))
+        while self._close_timers and self._close_timers[0][0] < self._watermark_ms:
+            due_ms, trip_id = heapq.heappop(self._close_timers)
+            state = self._states[trip_id]
+            if not state.departed and not state.result_sent:
+                state.result_sent = True
+                events.append(self._event(RESULT, state.trip, due_ms, False, None, "window_closed"))
+        return events
+
+    def _event(
+        self,
+        kind: str,
+        trip: Trip,
+        ts_ms: int,
+        on_time: bool | None,
+        delay_s: int | None,
+        evidence: str,
+    ) -> TripEvent:
+        return TripEvent(
+            event_id=f"{trip.trip_id}:{kind}",
+            kind=kind,
+            trip_id=trip.trip_id,
+            bus_id=trip.bus_id,
+            route_id=trip.route_id,
+            depot_id=trip.depot_id,
+            scheduled_start_ms=trip.scheduled_start_ms,
+            deadline_ms=trip.scheduled_start_ms + self._relaxation_ms,
+            ts_ms=ts_ms,
+            on_time=on_time,
+            delay_s=delay_s,
+            evidence=evidence,
+        )
