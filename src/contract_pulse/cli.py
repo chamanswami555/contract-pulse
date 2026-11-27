@@ -98,7 +98,7 @@ class _StopFlag:
 
 def run_block(_args: argparse.Namespace) -> int:
     # The broker client is imported here, so `run-local` works without it.
-    from contract_pulse.kafka_io import KafkaSink, KafkaSource, ensure_topics
+    from contract_pulse.kafka_io import KafkaSink, KafkaSource, ensure_topics, partition_count
     from contract_pulse.runner import log_json, run_simulator, run_stage
     from contract_pulse.simulator import Simulator
     from contract_pulse.stages import build_stage
@@ -155,7 +155,14 @@ def run_block(_args: argparse.Namespace) -> int:
         )
         return 0
     if settings.role in STAGE_ROLES:
-        stage = build_stage(settings, contract, scenario)
+        input_topic = {
+            "gate": settings.topics.raw,
+            "trips": settings.topics.clean,
+            "engine": settings.topics.trip_events,
+        }[settings.role]
+        partitions = partition_count(kafka, input_topic)
+        log_json("input_topic", topic=input_topic, partitions=partitions)
+        stage = build_stage(settings, contract, scenario, input_partitions=partitions)
         # The gate keeps no state that matters, so it continues where it stopped.
         # The other stages rebuild their state by reading their topic from the start.
         source = KafkaSource(

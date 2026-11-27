@@ -59,6 +59,12 @@ def ensure_topics(kafka: KafkaSettings, topics: tuple[str, ...]) -> tuple[list[s
     return created, missing
 
 
+def partition_count(kafka: KafkaSettings, topic: str) -> int:
+    """How many partitions a topic has (0 if it does not exist)."""
+    metadata = AdminClient(kafka.client_config()).list_topics(topic, timeout=METADATA_TIMEOUT_S)
+    return len(metadata.topics[topic].partitions)
+
+
 class KafkaSource:
     """Reads one topic.
 
@@ -122,6 +128,7 @@ class KafkaSource:
                     topic=record.topic() or "",
                     key=(record.key() or b"").decode("utf-8", "replace"),
                     value=(record.value() or b"").decode("utf-8", "replace"),
+                    partition=record.partition() or 0,
                 )
             )
         return messages

@@ -31,6 +31,7 @@ class Message:
     topic: str
     key: str
     value: str
+    partition: int = 0
 
 
 Handler = Callable[[Message], list[Message]]
@@ -55,10 +56,13 @@ def gate_stage(scenario: Scenario, topics: Topics) -> Stage:
     return Stage("gate", topics.raw, handle)
 
 
-def trips_stage(contract: Contract, scenario: Scenario, topics: Topics) -> Stage:
+def trips_stage(contract: Contract, scenario: Scenario, topics: Topics, *, lanes: int = 1) -> Stage:
     rule = contract.start_punctuality
     matcher = TripMatcher(
-        build_plan(scenario), relaxation_s=rule.relaxation_s, warn_after_s=rule.warn_after_s
+        build_plan(scenario),
+        relaxation_s=rule.relaxation_s,
+        warn_after_s=rule.warn_after_s,
+        lanes=lanes,
     )
 
     def handle(message: Message) -> list[Message]:
@@ -67,7 +71,7 @@ def trips_stage(contract: Contract, scenario: Scenario, topics: Topics) -> Stage
             return []
         return [
             Message(topics.trip_events, fact.trip_id, fact.to_json())
-            for fact in matcher.on_position(event)
+            for fact in matcher.on_position(event, message.partition)
         ]
 
     return Stage("trips", topics.clean, handle)
@@ -94,11 +98,13 @@ def engine_stage(contract: Contract, scenario: Scenario, topics: Topics) -> Stag
     return Stage("engine", topics.trip_events, handle)
 
 
-def build_stage(settings: Settings, contract: Contract, scenario: Scenario) -> Stage:
+def build_stage(
+    settings: Settings, contract: Contract, scenario: Scenario, *, input_partitions: int = 1
+) -> Stage:
     if settings.role == "gate":
         return gate_stage(scenario, settings.topics)
     if settings.role == "trips":
-        return trips_stage(contract, scenario, settings.topics)
+        return trips_stage(contract, scenario, settings.topics, lanes=input_partitions)
     if settings.role == "engine":
         return engine_stage(contract, scenario, settings.topics)
     raise ValueError(f"role {settings.role} is not a stage that reads a topic")

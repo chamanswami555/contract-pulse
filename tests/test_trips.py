@@ -146,3 +146,50 @@ def test_a_trip_planned_before_the_stream_began_gets_no_result() -> None:
     at_stop = [position("B1", 3590, AT_STOP, 0)]
     events = feed(m, [*at_stop, position("B1", 3620, AWAY, 22)])
     assert kinds(events) == [("T2", "start_result", True)]
+
+
+def test_the_clock_waits_for_every_partition_of_the_input() -> None:
+    """While a reader catches up, partition 0 is read 20 minutes ahead of partition 1.
+
+    Bus B1 lives in partition 1 and left on time. It must not be counted late
+    only because the other partition was read first.
+    """
+    m = TripMatcher(
+        [trip(1, "B1", START), trip(2, "B2", START)],
+        relaxation_s=300,
+        warn_after_s=120,
+        lanes=2,
+    )
+    ahead: list[TripEvent] = []
+    ahead.extend(m.on_position(position("B2", -30, AT_STOP, 0), lane=0))
+    ahead.extend(m.on_position(position("B2", 15, AWAY, 22), lane=0))
+    for second in range(30, 1200, 10):
+        ahead.extend(m.on_position(position("B2", second, AWAY, 22), lane=0))
+    # Only B2's own start is known so far; nothing is said about B1.
+    assert kinds(ahead) == [("T2", "start_result", True)]
+
+    behind: list[TripEvent] = []
+    behind.extend(m.on_position(position("B1", -30, AT_STOP, 0), lane=1))
+    behind.extend(m.on_position(position("B1", 20, AWAY, 22), lane=1))
+    assert kinds(behind) == [("T1", "start_result", True)]
+
+
+def test_with_two_partitions_a_bus_that_stays_is_still_counted_late() -> None:
+    m = TripMatcher(
+        [trip(1, "B1", START), trip(2, "B2", START)],
+        relaxation_s=300,
+        warn_after_s=120,
+        lanes=2,
+    )
+    events: list[TripEvent] = []
+    for second in range(-30, 420, 10):
+        events.extend(m.on_position(position("B1", second, AT_STOP, 0), lane=1))
+        events.extend(m.on_position(position("B2", second, AT_STOP, 0), lane=0))
+    assert sorted(kinds(events)) == sorted(
+        [
+            ("T1", "start_at_risk", None),
+            ("T2", "start_at_risk", None),
+            ("T1", "start_result", False),
+            ("T2", "start_result", False),
+        ]
+    )

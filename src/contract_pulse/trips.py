@@ -44,6 +44,7 @@ class TripMatcher:
         moving_kmh: float = 3.0,
         early_allow_s: int = 120,
         allowed_lateness_s: int = 30,
+        lanes: int = 1,
     ) -> None:
         self._relaxation_ms = relaxation_s * 1000
         self._depart_radius_m = depart_radius_m
@@ -56,6 +57,9 @@ class TripMatcher:
         self._next_by_bus: dict[str, int] = {}
         self._last_ts_by_bus: dict[str, int] = {}
         self._stream_start_ms: int | None = None
+        # One lane for each partition of the input topic, with the newest time seen in it.
+        self._lanes = max(1, lanes)
+        self._lane_newest: dict[int, int] = {}
         self._newest_ms = 0
         self._warn_timers: list[tuple[int, str]] = []
         self._close_timers: list[tuple[int, str]] = []
@@ -72,8 +76,14 @@ class TripMatcher:
     def watermark_ms(self) -> int:
         return self._watermark_ms
 
-    def on_position(self, position: Position) -> list[TripEvent]:
-        """Take one position. Returns the trip facts it settles, oldest first."""
+    def on_position(self, position: Position, lane: int = 0) -> list[TripEvent]:
+        """Take one position. Returns the trip facts it settles, oldest first.
+
+        `lane` is the partition the position was read from. The stream has
+        "reached" a moment only when every lane has reached it: while a
+        reader catches up, one partition can be read far ahead of another,
+        and a bus in the slower one must not be counted late for that.
+        """
         events: list[TripEvent] = []
         if self._stream_start_ms is None:
             self._begin(position.ts_ms)
@@ -84,8 +94,11 @@ class TripMatcher:
             departure = self._check_departure(position)
             if departure is not None:
                 events.append(departure)
-        self._newest_ms = max(self._newest_ms, position.ts_ms)
-        self._watermark_ms = max(self._watermark_ms, position.ts_ms - self._lateness_ms)
+        self._lane_newest[lane] = max(self._lane_newest.get(lane, 0), position.ts_ms)
+        if len(self._lane_newest) >= self._lanes:
+            reached_ms = min(self._lane_newest.values())
+            self._newest_ms = max(self._newest_ms, reached_ms)
+            self._watermark_ms = max(self._watermark_ms, reached_ms - self._lateness_ms)
         events.extend(self._fire_timers())
         return events
 
