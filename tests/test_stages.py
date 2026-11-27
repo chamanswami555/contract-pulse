@@ -90,9 +90,15 @@ def test_a_message_of_the_wrong_kind_is_skipped(contract: Contract, scenario: Sc
 
 def test_default_topics_start_with_the_prefix() -> None:
     settings = load_settings(ENV)
-    assert settings.topics.raw == "team.telemetry.raw"
-    assert settings.group == "team.gate"
-    assert all(topic.startswith("team.") for topic in settings.topics.all())
+    assert settings.topics.raw == "team_cp_r1_telemetry_raw"
+    assert settings.group == "team_cp_r1_gate"
+    assert all(topic.startswith("team_") for topic in settings.topics.all())
+
+
+def test_a_new_run_name_gives_a_fresh_set_of_topics() -> None:
+    first = load_settings(ENV).topics.all()
+    second = load_settings({**ENV, "CP_RUN": "r2"}).topics.all()
+    assert set(first).isdisjoint(second)
 
 
 @pytest.mark.parametrize(
@@ -101,11 +107,13 @@ def test_default_topics_start_with_the_prefix() -> None:
         {"CP_PREFIX": "team"},
         {"CP_ROLE": "gate"},
         {"CP_ROLE": "boss", "CP_PREFIX": "team"},
-        {**ENV, "CP_TOPIC_RAW": "other.telemetry.raw"},
+        {**ENV, "CP_TOPIC_RAW": "other_telemetry_raw"},
         {**ENV, "CP_GROUP": "gate"},
-        {**ENV, "CP_TOPIC_RAW": "teammate.telemetry.raw"},
-        {**ENV, "CP_TOPIC_RAW": "team.x", "CP_TOPIC_CLEAN": "team.x"},
-        {**ENV, "CP_TOPIC_ALERTS": "team.Alerts!"},
+        {**ENV, "CP_TOPIC_RAW": "teammate_telemetry_raw"},
+        {**ENV, "CP_TOPIC_RAW": "team.telemetry.raw"},
+        {**ENV, "CP_TOPIC_RAW": "team_x", "CP_TOPIC_CLEAN": "team_x"},
+        {**ENV, "CP_TOPIC_ALERTS": "team_Alerts!"},
+        {**ENV, "CP_RUN": "run 2"},
         {**ENV, "CP_SIM_SPEED": "fast"},
         {**ENV, "CP_SIM_SPEED": "9999"},
         {**ENV, "CP_SIM_START": "25:00"},

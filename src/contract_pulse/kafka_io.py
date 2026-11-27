@@ -1,0 +1,138 @@
+"""The real `Source` and `Sink`: Apache Kafka through the confluent-kafka client.
+
+This is the only module that imports the client library.
+"""
+
+from __future__ import annotations
+
+from confluent_kafka import (
+    OFFSET_BEGINNING,
+    Consumer,
+    KafkaError,
+    KafkaException,
+    Producer,
+    TopicPartition,
+)
+from confluent_kafka.admin import AdminClient
+from confluent_kafka.cimpl import NewTopic
+
+from contract_pulse.config import KafkaSettings
+from contract_pulse.stages import Message
+
+METADATA_TIMEOUT_S = 20.0
+FLUSH_TIMEOUT_S = 30.0
+
+
+def ensure_topics(kafka: KafkaSettings, topics: tuple[str, ...]) -> list[str]:
+    """Create the topics that do not exist yet. Returns the names it created.
+
+    One partition each: a stage is one reader, and one partition keeps the
+    messages in order. The replication factor is the cluster's default.
+    """
+    admin = AdminClient(kafka.client_config())
+    existing = set(admin.list_topics(timeout=METADATA_TIMEOUT_S).topics)
+    missing = [topic for topic in topics if topic not in existing]
+    if not missing:
+        return []
+    futures = admin.create_topics(
+        [NewTopic(topic, num_partitions=1, replication_factor=-1) for topic in missing]
+    )
+    created: list[str] = []
+    for topic, future in futures.items():
+        try:
+            future.result(timeout=METADATA_TIMEOUT_S)
+            created.append(topic)
+        except KafkaException as error:
+            if error.args[0].code() != KafkaError.TOPIC_ALREADY_EXISTS:
+                raise
+    return created
+
+
+class KafkaSource:
+    """Reads one topic.
+
+    With `replay=True` it reads the whole topic from the first message on
+    every start, and saves no position. A stage that keeps state uses this:
+    its state is rebuilt from the log. With `replay=False` it reads as a
+    consumer group and continues where it stopped.
+    """
+
+    def __init__(self, kafka: KafkaSettings, topic: str, group: str, *, replay: bool) -> None:
+        self._replay = replay
+        self._consumer = Consumer(
+            {
+                **kafka.client_config(),
+                "group.id": group,
+                "enable.auto.commit": False,
+                "auto.offset.reset": "earliest",
+            }
+        )
+        if replay:
+            metadata = self._consumer.list_topics(topic, timeout=METADATA_TIMEOUT_S)
+            partitions = metadata.topics[topic].partitions
+            if not partitions:
+                raise RuntimeError(f"topic {topic} does not exist")
+            self._consumer.assign(
+                [TopicPartition(topic, partition, OFFSET_BEGINNING) for partition in partitions]
+            )
+        else:
+            self._consumer.subscribe([topic])
+
+    def poll(self, max_messages: int, timeout_s: float) -> list[Message]:
+        messages: list[Message] = []
+        for record in self._consumer.consume(num_messages=max_messages, timeout=timeout_s):
+            error = record.error()
+            if error is not None:
+                if error.code() == KafkaError._PARTITION_EOF:
+                    continue
+                raise KafkaException(error)
+            messages.append(
+                Message(
+                    topic=record.topic() or "",
+                    key=(record.key() or b"").decode("utf-8", "replace"),
+                    value=(record.value() or b"").decode("utf-8", "replace"),
+                )
+            )
+        return messages
+
+    def commit(self) -> None:
+        if not self._replay:
+            self._consumer.commit(asynchronous=False)
+
+    def close(self) -> None:
+        self._consumer.close()
+
+
+class KafkaSink:
+    """Writes messages. `flush` returns only when the broker has them all."""
+
+    def __init__(self, kafka: KafkaSettings) -> None:
+        self._producer = Producer(
+            {**kafka.client_config(), "enable.idempotence": True, "linger.ms": 20}
+        )
+        self._failure: KafkaError | None = None
+
+    def _delivered(self, error: KafkaError | None, _record: object) -> None:
+        if error is not None and self._failure is None:
+            self._failure = error
+
+    def send(self, message: Message) -> None:
+        while True:
+            try:
+                self._producer.produce(
+                    message.topic,
+                    key=message.key.encode("utf-8"),
+                    value=message.value.encode("utf-8"),
+                    on_delivery=self._delivered,
+                )
+                break
+            except BufferError:  # the local queue is full: let it drain, then try again
+                self._producer.poll(0.5)
+        self._producer.poll(0)
+
+    def flush(self) -> None:
+        left = self._producer.flush(FLUSH_TIMEOUT_S)
+        if self._failure is not None:
+            raise KafkaException(self._failure)
+        if left:
+            raise RuntimeError(f"{left} messages were not delivered in {FLUSH_TIMEOUT_S} seconds")

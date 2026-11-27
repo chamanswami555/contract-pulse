@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Live contract money at risk for bus fleets, from the vehicle data stream"
 requires-python = ">=3.12"
 license = "MIT"
-dependencies = []
+dependencies = [
+    "confluent-kafka==2.16.2",
+]
 
 [project.scripts]
 contract-pulse = "contract_pulse.cli:main"

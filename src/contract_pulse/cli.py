@@ -1,17 +1,28 @@
 """Command line entry point.
 
-`contract-pulse run-local` runs the generator and all stages in one process,
-with no broker, and prints what the pipeline found. It is the quickest way to
-see the logic work on a laptop.
+- `contract-pulse run-local`: the generator and all stages in one process,
+  with no broker. The quickest way to see the logic work on a laptop.
+- `contract-pulse run`: one block (the role in `CP_ROLE`) against the broker.
+  This is what the container runs on the platform.
+- `contract-pulse tail`: print the newest messages of one topic.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import signal
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import FrameType
 
+from contract_pulse.config import (
+    STAGE_ROLES,
+    ConfigError,
+    load_kafka_settings,
+    load_settings,
+)
 from contract_pulse.contract import ContractError, load_contract
 from contract_pulse.engine import rupees
 from contract_pulse.pipeline import LocalPipeline
@@ -68,16 +79,116 @@ def run_local(args: argparse.Namespace) -> int:
     return 0
 
 
+class _StopFlag:
+    """Set by SIGTERM or SIGINT, so a block finishes its batch and closes cleanly."""
+
+    def __init__(self) -> None:
+        self.stop = False
+        signal.signal(signal.SIGTERM, self._set)
+        signal.signal(signal.SIGINT, self._set)
+
+    def _set(self, _signal: int, _frame: FrameType | None) -> None:
+        self.stop = True
+
+    def __call__(self) -> bool:
+        return self.stop
+
+
+def run_block(_args: argparse.Namespace) -> int:
+    # The broker client is imported here, so `run-local` works without it.
+    from contract_pulse.kafka_io import KafkaSink, KafkaSource, ensure_topics
+    from contract_pulse.runner import log_json, run_simulator, run_stage
+    from contract_pulse.simulator import Simulator
+    from contract_pulse.stages import build_stage
+
+    try:
+        settings = load_settings(os.environ)
+        kafka = load_kafka_settings(os.environ)
+        contract = load_contract(settings.contract_path)
+        scenario = load_scenario(settings.scenario_path)
+    except (OSError, ConfigError, ContractError, ScenarioError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+    created = ensure_topics(kafka, settings.topics.all())
+    log_json("topics_ready", role=settings.role, run=settings.run, created=created)
+    stop = _StopFlag()
+    sink = KafkaSink(kafka)
+    if settings.role == "simulator":
+        run_simulator(
+            Simulator(scenario),
+            sink,
+            settings.topics.raw,
+            stop,
+            start_ms=_clock_ms(scenario, settings.sim_start),
+            speed=settings.sim_speed,
+        )
+        return 0
+    if settings.role in STAGE_ROLES:
+        stage = build_stage(settings, contract, scenario)
+        # The gate keeps no state that matters, so it continues where it stopped.
+        # The other stages rebuild their state by reading their topic from the start.
+        source = KafkaSource(
+            kafka, stage.input_topic, settings.group, replay=settings.role != "gate"
+        )
+        run_stage(stage, source, sink, stop)
+        return 0
+    print(f"error: role {settings.role} cannot run", file=sys.stderr)
+    return 2
+
+
+def tail(args: argparse.Namespace) -> int:
+    from contract_pulse.kafka_io import KafkaSource
+
+    try:
+        kafka = load_kafka_settings(os.environ)
+    except ConfigError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    prefix = os.environ.get("CP_PREFIX", "")
+    if not prefix or not args.topic.startswith(f"{prefix}_"):
+        print("error: set CP_PREFIX, and name a topic that starts with it", file=sys.stderr)
+        return 2
+    source = KafkaSource(kafka, args.topic, f"{prefix}_cp_tail", replay=True)
+    kept: list[str] = []
+    total = 0
+    idle = 0
+    try:
+        while idle < args.idle_polls:
+            batch = source.poll(1000, 1.0)
+            idle = 0 if batch else idle + 1
+            total += len(batch)
+            kept = (kept + [f"{m.key}  {m.value}" for m in batch])[-args.last :]
+    finally:
+        source.close()
+    for line in kept:
+        print(line[: args.width])
+    print(f"-- {total} messages in {args.topic}, the newest {len(kept)} shown")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     root = Path.cwd()
     parser = argparse.ArgumentParser(prog="contract-pulse", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    local = commands.add_parser("run-local", help="run all stages in one process")
+
+    local = commands.add_parser("run-local", help="run all stages in one process, no broker")
     local.add_argument("--contract", default=str(root / "contracts" / "ebus-gcc.toml"))
     local.add_argument("--scenario", default=str(root / "scenarios" / "demo-depot.toml"))
     local.add_argument("--start", default="05:55", help="local time HH:MM")
     local.add_argument("--end", default="07:30", help="local time HH:MM")
     local.set_defaults(handler=run_local)
+
+    block = commands.add_parser("run", help="run one block (CP_ROLE) against the broker")
+    block.set_defaults(handler=run_block)
+
+    tail_parser = commands.add_parser("tail", help="print the newest messages of a topic")
+    tail_parser.add_argument("topic")
+    tail_parser.add_argument("--last", type=int, default=10)
+    tail_parser.add_argument("--width", type=int, default=400)
+    tail_parser.add_argument("--idle-polls", type=int, default=3)
+    tail_parser.set_defaults(handler=tail)
+
     args = parser.parse_args(argv)
     handler = args.handler
     return int(handler(args))

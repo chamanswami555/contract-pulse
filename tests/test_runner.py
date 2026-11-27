@@ -1,0 +1,148 @@
+"""The run loops, with a simple source and sink in place of the broker."""
+
+from __future__ import annotations
+
+import pytest
+
+from contract_pulse.config import ConfigError, load_kafka_settings
+from contract_pulse.runner import run_simulator, run_stage
+from contract_pulse.scenario import Scenario
+from contract_pulse.simulator import Simulator
+from contract_pulse.stages import Message, Stage
+
+
+class ListSource:
+    def __init__(self, batches: list[list[Message]], journal: list[str]) -> None:
+        self._batches = list(batches)
+        self._journal = journal
+        self.closed = False
+
+    def poll(self, max_messages: int, timeout_s: float) -> list[Message]:
+        return self._batches.pop(0) if self._batches else []
+
+    def commit(self) -> None:
+        self._journal.append("commit")
+
+    def close(self) -> None:
+        self.closed = True
+
+    def empty(self) -> bool:
+        return not self._batches
+
+
+class ListSink:
+    def __init__(self, journal: list[str]) -> None:
+        self._journal = journal
+        self.sent: list[Message] = []
+
+    def send(self, message: Message) -> None:
+        self.sent.append(message)
+
+    def flush(self) -> None:
+        self._journal.append("flush")
+
+
+def quiet(*_args: object, **_fields: object) -> None:
+    return None
+
+
+def doubling_stage() -> Stage:
+    def handle(message: Message) -> list[Message]:
+        if message.value == "boom":
+            raise RuntimeError("bad message")
+        return [Message("out", message.key, message.value * 2)]
+
+    return Stage("double", "in", handle)
+
+
+def test_outputs_are_flushed_before_the_input_position_is_saved() -> None:
+    journal: list[str] = []
+    source = ListSource([[Message("in", "k", "a"), Message("in", "k", "b")]], journal)
+    sink = ListSink(journal)
+    stats = run_stage(doubling_stage(), source, sink, source.empty, log=quiet)
+    assert [m.value for m in sink.sent] == ["aa", "bb"]
+    assert journal[:2] == ["flush", "commit"]
+    assert (stats.consumed, stats.produced, stats.failed) == (2, 2, 0)
+    assert source.closed is True
+
+
+def test_one_bad_message_is_counted_and_the_stream_goes_on() -> None:
+    journal: list[str] = []
+    batch = [Message("in", "k", "a"), Message("in", "k", "boom"), Message("in", "k", "c")]
+    source = ListSource([batch], journal)
+    sink = ListSink(journal)
+    stats = run_stage(doubling_stage(), source, sink, source.empty, log=quiet)
+    assert [m.value for m in sink.sent] == ["aa", "cc"]
+    assert (stats.consumed, stats.produced, stats.failed) == (3, 2, 1)
+
+
+def test_an_empty_poll_saves_no_position() -> None:
+    journal: list[str] = []
+    source = ListSource([[]], journal)
+    run_stage(doubling_stage(), source, ListSink(journal), source.empty, log=quiet)
+    assert "commit" not in journal
+
+
+def test_the_simulator_loop_follows_the_simulated_clock(scenario: Scenario) -> None:
+    """Three ticks of 1 real second at speed 30 give 90 simulated seconds of packets."""
+    journal: list[str] = []
+    sink = ListSink(journal)
+    real = {"now": 0.0}
+    ticks = {"left": 4}
+
+    def sleep(_seconds: float) -> None:
+        real["now"] += 1.0
+        ticks["left"] -= 1
+
+    start_ms = scenario.day_start_ms() + 6 * 3_600_000
+    written = run_simulator(
+        Simulator(scenario),
+        sink,
+        "raw",
+        lambda: ticks["left"] <= 0,
+        start_ms=start_ms,
+        speed=30.0,
+        log=quiet,
+        now=lambda: real["now"],
+        sleep=sleep,
+    )
+    expected = list(Simulator(scenario).packets(start_ms, start_ms + 90_000))
+    assert written == len(expected) == len(scenario.buses) * 9
+    assert [m.value for m in sink.sent] == [line for _, _, line in expected]
+    assert journal[-1] == "flush"
+
+
+KAFKA_ENV = {
+    "KAFKA_BOOTSTRAP_SERVERS": "broker.example:9093",
+    "KAFKA_SASL_USERNAME": "team",
+    "KAFKA_SASL_PASSWORD": "not-a-real-password",
+}
+
+
+def test_kafka_settings_for_the_client_and_a_hidden_password() -> None:
+    kafka = load_kafka_settings(KAFKA_ENV)
+    assert kafka.client_config() == {
+        "bootstrap.servers": "broker.example:9093",
+        "security.protocol": "SASL_PLAINTEXT",
+        "sasl.mechanism": "SCRAM-SHA-512",
+        "sasl.username": "team",
+        "sasl.password": "not-a-real-password",
+    }
+    assert "not-a-real-password" not in repr(kafka)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"KAFKA_BOOTSTRAP_SERVERS": ""},
+        {"KAFKA_SASL_USERNAME": ""},
+        {"KAFKA_SASL_PASSWORD": ""},
+        {"KAFKA_SASL_PASSWORD": "changeme"},
+        {"KAFKA_SASL_PASSWORD": "<password>"},
+        {"KAFKA_SECURITY_PROTOCOL": "TELNET"},
+        {"KAFKA_SASL_MECHANISM": "GUESS"},
+    ],
+)
+def test_a_missing_or_placeholder_kafka_setting_stops_the_start(change: dict[str, str]) -> None:
+    with pytest.raises(ConfigError):
+        load_kafka_settings({**KAFKA_ENV, **change})

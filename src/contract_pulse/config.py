@@ -4,18 +4,29 @@ Nothing here has a secret default, and no address or password lives in the
 code. A stage refuses to start with a setting that is missing or wrong.
 
 Every topic and every consumer group must start with the workspace prefix
-(`CP_PREFIX`). That is a rule of the shared cluster, so it is checked here,
-before the first message is read or written.
+and an underscore (for the prefix `team`: `team_...`). That is the access
+rule of the shared cluster, so it is checked here, before the first message
+is read or written.
+
+`CP_RUN` names one run of the demo. A new value gives a fresh set of topics,
+so an old run can never mix into a new one.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 ROLES = ("simulator", "gate", "trips", "engine")
+STAGE_ROLES = ("gate", "trips", "engine")
+SECURITY_PROTOCOLS = ("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL")
+SASL_MECHANISMS = ("PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512")
+PLACEHOLDERS = frozenset({"", "changeme", "change-me", "password", "secret", "todo", "xxx"})
+
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,200}$")
+_RUN = re.compile(r"^[a-z0-9]{1,12}$")
+_CLOCK = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 class ConfigError(ValueError):
@@ -48,12 +59,34 @@ class Topics:
 class Settings:
     role: str
     prefix: str
+    run: str
     topics: Topics
     group: str
     contract_path: str
     scenario_path: str
     sim_start: str
     sim_speed: float
+
+
+@dataclass(frozen=True, slots=True)
+class KafkaSettings:
+    bootstrap_servers: str
+    security_protocol: str
+    sasl_mechanism: str
+    username: str
+    password: str = field(repr=False)
+
+    def client_config(self) -> dict[str, str | int | float | bool]:
+        """Settings in the names the Kafka client library expects."""
+        config: dict[str, str | int | float | bool] = {
+            "bootstrap.servers": self.bootstrap_servers,
+            "security.protocol": self.security_protocol,
+        }
+        if self.security_protocol.startswith("SASL"):
+            config["sasl.mechanism"] = self.sasl_mechanism
+            config["sasl.username"] = self.username
+            config["sasl.password"] = self.password
+        return config
 
 
 def _name(value: str, what: str) -> str:
@@ -66,29 +99,32 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     role = env.get("CP_ROLE", "")
     if role not in ROLES:
         raise ConfigError(f"CP_ROLE must be one of {', '.join(ROLES)}")
-    prefix = _name(env.get("CP_PREFIX", ""), "CP_PREFIX") if env.get("CP_PREFIX") else ""
-    if not prefix:
+    if not env.get("CP_PREFIX"):
         raise ConfigError("CP_PREFIX is missing: set it to the workspace prefix")
+    prefix = _name(env["CP_PREFIX"], "CP_PREFIX")
+    run = env.get("CP_RUN", "r1")
+    if not _RUN.match(run):
+        raise ConfigError("CP_RUN may hold only a-z and 0-9, 12 characters at most")
+    base = f"{prefix}_cp_{run}"
 
-    def topic(variable: str, default_tail: str) -> str:
-        value = _name(env.get(variable, f"{prefix}.{default_tail}"), variable)
-        if not value.startswith((f"{prefix}.", f"{prefix}-", f"{prefix}_")):
-            raise ConfigError(f"{variable} '{value}' does not start with the prefix '{prefix}'")
+    def name(variable: str, default_tail: str) -> str:
+        value = _name(env.get(variable, f"{base}_{default_tail}"), variable)
+        if not value.startswith(f"{prefix}_"):
+            raise ConfigError(f"{variable} '{value}' does not start with '{prefix}_'")
         return value
 
     topics = Topics(
-        raw=topic("CP_TOPIC_RAW", "telemetry.raw"),
-        clean=topic("CP_TOPIC_CLEAN", "telemetry.clean"),
-        rejected=topic("CP_TOPIC_REJECTED", "telemetry.rejected"),
-        trip_events=topic("CP_TOPIC_TRIP_EVENTS", "trip.events"),
-        money_state=topic("CP_TOPIC_MONEY_STATE", "money.state"),
-        money_ledger=topic("CP_TOPIC_MONEY_LEDGER", "money.ledger"),
-        alerts=topic("CP_TOPIC_ALERTS", "alerts"),
+        raw=name("CP_TOPIC_RAW", "telemetry_raw"),
+        clean=name("CP_TOPIC_CLEAN", "telemetry_clean"),
+        rejected=name("CP_TOPIC_REJECTED", "telemetry_rejected"),
+        trip_events=name("CP_TOPIC_TRIP_EVENTS", "trip_events"),
+        money_state=name("CP_TOPIC_MONEY_STATE", "money_state"),
+        money_ledger=name("CP_TOPIC_MONEY_LEDGER", "money_ledger"),
+        alerts=name("CP_TOPIC_ALERTS", "alerts"),
     )
     if len(set(topics.all())) != len(topics.all()):
         raise ConfigError("two topic settings name the same topic")
 
-    group = topic("CP_GROUP", f"{role}")
     try:
         speed = float(env.get("CP_SIM_SPEED", "1"))
     except ValueError:
@@ -96,16 +132,44 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     if not 0.1 <= speed <= 600:
         raise ConfigError("CP_SIM_SPEED must be between 0.1 and 600")
     sim_start = env.get("CP_SIM_START", "05:55")
-    if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", sim_start):
+    if not _CLOCK.match(sim_start):
         raise ConfigError("CP_SIM_START is not HH:MM")
 
     return Settings(
         role=role,
         prefix=prefix,
+        run=run,
         topics=topics,
-        group=group,
+        group=name("CP_GROUP", role),
         contract_path=env.get("CP_CONTRACT", "contracts/ebus-gcc.toml"),
         scenario_path=env.get("CP_SCENARIO", "scenarios/demo-depot.toml"),
         sim_start=sim_start,
         sim_speed=speed,
+    )
+
+
+def load_kafka_settings(env: Mapping[str, str]) -> KafkaSettings:
+    """Broker address and sign-in. Refuses a missing or placeholder secret."""
+    bootstrap = env.get("KAFKA_BOOTSTRAP_SERVERS", "").strip()
+    if not bootstrap:
+        raise ConfigError("KAFKA_BOOTSTRAP_SERVERS is missing")
+    protocol = env.get("KAFKA_SECURITY_PROTOCOL", "SASL_PLAINTEXT")
+    if protocol not in SECURITY_PROTOCOLS:
+        raise ConfigError(f"KAFKA_SECURITY_PROTOCOL must be one of {', '.join(SECURITY_PROTOCOLS)}")
+    mechanism = env.get("KAFKA_SASL_MECHANISM", "SCRAM-SHA-512")
+    username = env.get("KAFKA_SASL_USERNAME", "")
+    password = env.get("KAFKA_SASL_PASSWORD", "")
+    if protocol.startswith("SASL"):
+        if mechanism not in SASL_MECHANISMS:
+            raise ConfigError(f"KAFKA_SASL_MECHANISM must be one of {', '.join(SASL_MECHANISMS)}")
+        if not username:
+            raise ConfigError("KAFKA_SASL_USERNAME is missing")
+        if password.strip().lower() in PLACEHOLDERS or password.startswith("<"):
+            raise ConfigError("KAFKA_SASL_PASSWORD is missing or is a placeholder")
+    return KafkaSettings(
+        bootstrap_servers=bootstrap,
+        security_protocol=protocol,
+        sasl_mechanism=mechanism,
+        username=username,
+        password=password,
     )
