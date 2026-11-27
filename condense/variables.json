@@ -1,0 +1,86 @@
+[
+  {
+    "env_name": "CP_ROLE",
+    "variable_type": "String",
+    "mandatory": true,
+    "default_value": "gate",
+    "about_variable": "Which block this is: simulator, gate, trips, engine or dashboard"
+  },
+  {
+    "env_name": "CP_PREFIX",
+    "variable_type": "String",
+    "mandatory": true,
+    "default_value": "team",
+    "about_variable": "Workspace prefix. Every topic and group starts with this and an underscore"
+  },
+  {
+    "env_name": "CP_RUN",
+    "variable_type": "String",
+    "mandatory": true,
+    "default_value": "r1",
+    "about_variable": "Name of this demo run (a-z, 0-9). A new value gives a fresh set of topics"
+  },
+  {
+    "env_name": "CP_SIM_START",
+    "variable_type": "String",
+    "mandatory": false,
+    "default_value": "05:55",
+    "about_variable": "Simulator only: local time HH:MM at which the simulated day starts"
+  },
+  {
+    "env_name": "CP_SIM_SPEED",
+    "variable_type": "Float",
+    "mandatory": false,
+    "default_value": 10.0,
+    "about_variable": "Simulator only: how many times faster than real time the day runs"
+  },
+  {
+    "env_name": "CP_HTTP_PORT",
+    "variable_type": "Integer",
+    "mandatory": false,
+    "default_value": 8080,
+    "about_variable": "Dashboard only: the port the screen is served on"
+  },
+  {
+    "env_name": "CP_CONTROL_TOKEN",
+    "variable_type": "Password",
+    "mandatory": false,
+    "default_value": "",
+    "about_variable": "Dashboard only: 16 characters or more to allow demo faults. Empty: not allowed"
+  },
+  {
+    "env_name": "KAFKA_BOOTSTRAP_SERVERS",
+    "variable_type": "String",
+    "mandatory": true,
+    "default_value": "broker.example:9093",
+    "about_variable": "Broker address, host:port"
+  },
+  {
+    "env_name": "KAFKA_SECURITY_PROTOCOL",
+    "variable_type": "String",
+    "mandatory": true,
+    "default_value": "SASL_PLAINTEXT",
+    "about_variable": "PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL"
+  },
+  {
+    "env_name": "KAFKA_SASL_MECHANISM",
+    "variable_type": "String",
+    "mandatory": true,
+    "default_value": "SCRAM-SHA-512",
+    "about_variable": "PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512"
+  },
+  {
+    "env_name": "KAFKA_SASL_USERNAME",
+    "variable_type": "String",
+    "mandatory": true,
+    "default_value": "team",
+    "about_variable": "Kafka user name of the workspace"
+  },
+  {
+    "env_name": "KAFKA_SASL_PASSWORD",
+    "variable_type": "Password",
+    "mandatory": true,
+    "default_value": "changeme",
+    "about_variable": "Kafka password. The block refuses to start with this placeholder"
+  }
+]
