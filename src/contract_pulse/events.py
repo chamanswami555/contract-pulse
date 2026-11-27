@@ -105,6 +105,9 @@ class KpiState(Event):
     late_trip_cost_paise: int
     trips_to_recover: int
     late_trips_to_next_percent: int
+    trips_left: int
+    best_possible_pct: str
+    best_possible_damages_paise: int
 
 
 @dataclass(frozen=True, slots=True)

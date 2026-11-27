@@ -136,6 +136,7 @@ class Engine:
         self._fees_paise = contract.fees.monthly_fees_paise(len(scenario.buses))
         self._counts: dict[tuple[str, str], _Counts] = {}
         self._seen: set[str] = set()
+        self._warned: dict[str, int] = {}  # trip id -> money at risk when the warning went out
 
     @property
     def monthly_fees_paise(self) -> int:
@@ -177,13 +178,15 @@ class Engine:
         month = self._scenario.month_key(event.scheduled_start_ms)
         counts = self._counts_for(event.depot_id, month)
         left_s = max(0, (event.deadline_ms - event.ts_ms) // 1000)
+        at_risk = self._late_cost_paise(counts)
+        self._warned[event.trip_id] = at_risk
         return Alert(
             event_id=f"{event.event_id}:alert",
             severity="warning",
             depot_id=event.depot_id,
             ts_ms=event.ts_ms,
             title=f"Bus {event.bus_id} has not left for its trip on route {event.route_id}",
-            money_at_risk_paise=self._late_cost_paise(counts),
+            money_at_risk_paise=at_risk,
             deadline_ms=event.deadline_ms,
             action=(
                 f"Get the bus out within {left_s} seconds, or send the standby bus. "
@@ -207,6 +210,16 @@ class Engine:
         )
         delta = money.damages_paise - counts.damages_paise
         counts.damages_paise = money.damages_paise
+        # The best end of the month that is still possible: every trip left starts on time.
+        trips_left = max(0, self._scenario.month.scheduled_trips - counts.due)
+        best = punctuality_money(
+            self._rule,
+            self._contract,
+            self._fees_paise,
+            counts.due + trips_left,
+            counts.on_time + trips_left,
+        )
+        need = trips_to_recover(self._rule, counts.due, counts.on_time)
 
         out: list[Event] = [
             KpiState(
@@ -226,12 +239,34 @@ class Engine:
                 incentive_paise=money.incentive_paise,
                 capped=money.capped,
                 late_trip_cost_paise=self._late_cost_paise(counts),
-                trips_to_recover=trips_to_recover(self._rule, counts.due, counts.on_time),
+                trips_to_recover=need,
                 late_trips_to_next_percent=late_trips_to_next_percent(
                     self._rule, counts.due, counts.on_time
                 ),
+                trips_left=trips_left,
+                best_possible_pct=_pct_text(best.value_pct),
+                best_possible_damages_paise=best.damages_paise,
             )
         ]
+        warned_at_risk = self._warned.pop(event.trip_id, None)
+        if on_time and warned_at_risk is not None:
+            out.append(
+                Alert(
+                    event_id=f"{event.event_id}:saved",
+                    severity="saved",
+                    depot_id=event.depot_id,
+                    ts_ms=event.ts_ms,
+                    title=f"Saved: bus {event.bus_id} left in time, route {event.route_id}",
+                    money_at_risk_paise=warned_at_risk,
+                    deadline_ms=None,
+                    action="The warning was acted on. No late start is counted for this trip.",
+                    trip_id=event.trip_id,
+                    bus_id=event.bus_id,
+                    route_id=event.route_id,
+                    clause=self._rule.clause,
+                    cause_event_id=event.event_id,
+                )
+            )
         if delta != 0:
             direction = "up" if delta > 0 else "down"
             reason = "started on time" if on_time else "started late or did not start in time"
@@ -267,8 +302,14 @@ class Engine:
                     money_at_risk_paise=max(0, delta),
                     deadline_ms=None,
                     action=(
-                        f"{trips_to_recover(self._rule, counts.due, counts.on_time)} on-time "
-                        "starts bring the month back to the guaranteed level."
+                        f"{need} on-time starts bring the month back to the guaranteed level."
+                        if need <= trips_left
+                        else (
+                            f"The month cannot reach the guaranteed level any more "
+                            f"({trips_left} trips are left, {need} would be needed). "
+                            f"Every late start avoided now saves "
+                            f"{rupees(self._late_cost_paise(counts))}."
+                        )
                     ),
                     trip_id=event.trip_id,
                     bus_id=event.bus_id,

@@ -25,7 +25,8 @@ STOP_SPACING_M = 1000.0
 BUSES = 100
 DAYS_BEFORE = 27
 DAYS_IN_MONTH = 30
-OPENING_ON_TIME_SHARE = 0.90005
+# The demo month is a hard one: the depot is already below the guaranteed 90%.
+OPENING_ON_TIME_SHARE = 0.87
 
 # Faults of the base demo: a blocked depot gate early in the morning.
 GATE_BLOCK_FROM = "06:10"

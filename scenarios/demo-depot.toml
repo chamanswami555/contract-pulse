@@ -20,7 +20,7 @@ layover_s = 420
 [month]
 scheduled_trips = 49200
 opening_trips_due = 44280
-opening_trips_on_time = 39855
+opening_trips_on_time = 38524
 
 [[routes]]
 id = "R1"

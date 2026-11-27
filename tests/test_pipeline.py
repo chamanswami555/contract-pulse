@@ -82,7 +82,21 @@ def test_the_morning_of_the_demo_depot(contract: Contract, scenario: Scenario) -
         final.trips_on_time,
     )
     assert final.damages_paise == expected.damages_paise
-    assert sum(entry.delta_paise for entry in result.ledger) == final.damages_paise
+    before = punctuality_money(
+        contract.start_punctuality,
+        contract,
+        final.monthly_fees_paise,
+        opening.opening_trips_due,
+        opening.opening_trips_on_time,
+    ).damages_paise
+    assert sum(entry.delta_paise for entry in result.ledger) == final.damages_paise - before
+
+    # A warned bus that still left in time is reported as saved, with the money it kept.
+    saved = [alert for alert in result.alerts if alert.severity == "saved"]
+    assert {alert.trip_id for alert in saved} == saved_faults
+    assert all(alert.money_at_risk_paise > 0 for alert in saved)
+    losses = [alert for alert in result.alerts if alert.severity == "loss"]
+    assert {alert.trip_id for alert in losses} == late_faults
 
 
 def test_without_faults_no_trip_is_late_and_nobody_is_warned(
@@ -92,7 +106,10 @@ def test_without_faults_no_trip_is_late_and_nobody_is_warned(
     result = LocalPipeline(contract, clean).run(*span(clean, 5.9, 7.0))
     assert [e for e in result.trip_events if e.kind == "start_at_risk"] == []
     assert [e for e in result.trip_events if e.on_time is False] == []
-    assert result.ledger == []
+    assert result.alerts == []
+    # Every start on time moves the damages of the hard month down, never up.
+    assert len(result.ledger) > 0
+    assert all(entry.delta_paise < 0 for entry in result.ledger)
 
 
 def test_bad_lines_are_counted_by_reason_and_change_nothing(

@@ -22,6 +22,17 @@ def money(contract: Contract, due: int, on_time: int, *, mode: str = "pro_rata")
     return punctuality_money(rule, contract, FEES, due, on_time)
 
 
+def opening_damages(contract: Contract, scenario: Scenario) -> int:
+    opening = scenario.month
+    return punctuality_money(
+        contract.start_punctuality,
+        contract,
+        FEES,
+        opening.opening_trips_due,
+        opening.opening_trips_on_time,
+    ).damages_paise
+
+
 def test_monthly_fees_of_the_demo_depot(contract: Contract, scenario: Scenario) -> None:
     assert Engine(contract, scenario).monthly_fees_paise == FEES
 
@@ -112,28 +123,82 @@ def test_a_late_trip_moves_the_money_and_names_its_cause(
 ) -> None:
     engine = Engine(contract, scenario)
     opening = scenario.month
-    # Use up the opening margin, so the next late trip must cost money.
-    number = 0
-    while True:
-        out = engine.on_trip_event(result_event(number, on_time=False))
-        state = next(e for e in out if isinstance(e, KpiState))
-        number += 1
-        if state.damages_paise > 0:
-            break
-    assert state.trips_due == opening.opening_trips_due + number
+    before = opening_damages(contract, scenario)
+    assert before > 0  # the demo month starts below the guaranteed level
+
+    out = engine.on_trip_event(result_event(0, on_time=False))
+    state = next(e for e in out if isinstance(e, KpiState))
+    assert state.trips_due == opening.opening_trips_due + 1
     assert state.trips_on_time == opening.opening_trips_on_time
     expected = punctuality_money(
         contract.start_punctuality, contract, FEES, state.trips_due, state.trips_on_time
     )
-    assert state.damages_paise == expected.damages_paise
+    assert state.damages_paise == expected.damages_paise > before
 
     entry = next(e for e in out if isinstance(e, LedgerEntry))
-    assert entry.delta_paise == state.damages_paise
-    assert entry.cause_event_id == f"T{number - 1}:start_result"
+    assert entry.delta_paise == state.damages_paise - before
+    assert entry.cause_event_id == "T0:start_result"
     assert entry.clause == "20.4"
     alert = next(e for e in out if isinstance(e, Alert))
     assert alert.severity == "loss"
     assert alert.money_at_risk_paise == entry.delta_paise
+
+
+def test_the_best_end_of_the_month_that_is_still_possible(
+    contract: Contract, scenario: Scenario
+) -> None:
+    engine = Engine(contract, scenario)
+    opening = scenario.month
+    out = engine.on_trip_event(result_event(0, on_time=False))
+    state = next(e for e in out if isinstance(e, KpiState))
+    left = opening.scheduled_trips - opening.opening_trips_due - 1
+    assert state.trips_left == left
+    best = punctuality_money(
+        contract.start_punctuality,
+        contract,
+        FEES,
+        opening.scheduled_trips,
+        opening.opening_trips_on_time + left,
+    )
+    assert state.best_possible_damages_paise == best.damages_paise
+    assert state.best_possible_damages_paise < state.damages_paise
+    # In the demo month the guaranteed level is out of reach, and the alert says so.
+    assert state.trips_to_recover > state.trips_left
+    alert = next(e for e in out if isinstance(e, Alert))
+    assert "cannot reach the guaranteed level" in alert.action
+
+
+def at_risk_event(number: int) -> TripEvent:
+    result = result_event(number, on_time=True)
+    return TripEvent(
+        **{
+            **{name: getattr(result, name) for name in result.__slots__},
+            "event_id": f"T{number}:start_at_risk",
+            "kind": "start_at_risk",
+            "on_time": None,
+            "ts_ms": result.scheduled_start_ms + 120_000,
+            "evidence": "not_departed",
+        }
+    )
+
+
+def test_a_warned_trip_that_starts_in_time_is_reported_as_saved(
+    contract: Contract, scenario: Scenario
+) -> None:
+    engine = Engine(contract, scenario)
+    (warning,) = engine.on_trip_event(at_risk_event(1))
+    assert isinstance(warning, Alert)
+    assert warning.severity == "warning"
+    assert warning.money_at_risk_paise > 0
+
+    out = engine.on_trip_event(result_event(1, on_time=True))
+    saved = [e for e in out if isinstance(e, Alert)]
+    assert [a.severity for a in saved] == ["saved"]
+    assert saved[0].money_at_risk_paise == warning.money_at_risk_paise
+
+    # A trip that was never warned gives no "saved" message.
+    quiet = engine.on_trip_event(result_event(2, on_time=True))
+    assert [e for e in quiet if isinstance(e, Alert)] == []
 
 
 def test_the_same_fact_twice_counts_once(contract: Contract, scenario: Scenario) -> None:
@@ -155,4 +220,4 @@ def test_ledger_entries_add_up_to_the_damages(contract: Contract, scenario: Scen
             if isinstance(out, KpiState):
                 last_damages = out.damages_paise
     assert last_damages > 0
-    assert total == last_damages
+    assert total == last_damages - opening_damages(contract, scenario)
