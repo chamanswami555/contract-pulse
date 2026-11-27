@@ -6,6 +6,8 @@ requires-python = ">=3.12"
 license = "MIT"
 dependencies = [
     "confluent-kafka==2.16.2",
+    "starlette==1.10.0",
+    "uvicorn==0.54.0",
 ]
 
 [project.scripts]
@@ -13,6 +15,7 @@ contract-pulse = "contract_pulse.cli:main"
 
 [dependency-groups]
 dev = [
+    "httpx2==2.16.2",
     "mypy==1.18.2",
     "pytest==8.4.2",
     "ruff==0.14.6",

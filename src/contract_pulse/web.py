@@ -1,0 +1,207 @@
+"""The web service behind the screen.
+
+Read routes are open: every figure they show is synthetic. The one route that
+changes something (`POST /api/fault`, which puts a fault into the demo) needs
+the control token, is checked field by field, and is rate limited. With no
+token set, that route is closed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+from starlette.applications import Starlette
+from starlette.datastructures import MutableHeaders
+from starlette.middleware import Middleware
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from contract_pulse.board import Board
+from contract_pulse.contract import Contract
+from contract_pulse.scenario import Scenario
+from contract_pulse.simulator import MAX_COMMAND_DELAY_S, MAX_COMMAND_TRIPS
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+MAX_BODY_BYTES = 2048
+FAULT_MIN_GAP_S = 2.0
+STREAM_TICK_S = 1.0
+STREAM_HEARTBEAT_S = 15.0
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
+Publish = Callable[[dict[str, Any]], None]
+
+
+class _SecurityHeaders:
+    """Adds the security headers to every HTTP response (plain ASGI, safe for streams)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in SECURITY_HEADERS.items():
+                    headers.setdefault(name, value)
+            await send(message)
+
+        await self._app(scope, receive, send_with_headers)
+
+
+def meta(contract: Contract, scenario: Scenario, *, can_control: bool) -> dict[str, Any]:
+    """What does not change during a run: the depot, the routes and the rule."""
+    rule = contract.start_punctuality
+    return {
+        "synthetic": True,
+        "contract": {"title": contract.title, "source": contract.source},
+        "depot": {
+            "id": scenario.depot_id,
+            "name": scenario.depot_name,
+            "buses": len(scenario.buses),
+            "utc_offset_minutes": scenario.utc_offset_minutes,
+        },
+        "monthly_fees_paise": contract.fees.monthly_fees_paise(len(scenario.buses)),
+        "rule": {
+            "kpi_id": rule.kpi_id,
+            "title": rule.title,
+            "clause": rule.clause,
+            "guaranteed_pct": str(rule.guaranteed_pct),
+            "relaxation_s": rule.relaxation_s,
+            "warn_after_s": rule.warn_after_s,
+            "step_mode": rule.step_mode,
+        },
+        "routes": [
+            {
+                "id": route.route_id,
+                "stops": [[stop.stop_id, stop.name, stop.lat, stop.lon] for stop in route.stops],
+            }
+            for route in scenario.routes
+        ],
+        "can_control": can_control,
+        "limits": {"count": MAX_COMMAND_TRIPS, "delay_s": MAX_COMMAND_DELAY_S},
+    }
+
+
+async def sse_events(
+    board: Board,
+    is_disconnected: Callable[[], Awaitable[bool]],
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> AsyncIterator[str]:
+    """Server-sent events: the whole picture, each time it has changed."""
+    sent_version = -1
+    last_write = clock()
+    while not await is_disconnected():
+        if board.version != sent_version:
+            snapshot = board.snapshot()
+            sent_version = snapshot["version"]
+            last_write = clock()
+            yield f"data: {json.dumps(snapshot, separators=(',', ':'))}\n\n"
+        elif clock() - last_write >= STREAM_HEARTBEAT_S:
+            last_write = clock()
+            yield ": keep-alive\n\n"
+        await sleep(STREAM_TICK_S)
+
+
+def create_app(
+    board: Board,
+    contract: Contract,
+    scenario: Scenario,
+    *,
+    publish: Publish | None,
+    control_token: str,
+) -> Starlette:
+    route_ids = {route.route_id for route in scenario.routes}
+    can_control = bool(control_token) and publish is not None
+    static_meta = meta(contract, scenario, can_control=can_control)
+    last_fault = {"at": 0.0}
+
+    async def index(_request: Request) -> Response:
+        return FileResponse(STATIC_DIR / "index.html")
+
+    async def get_meta(_request: Request) -> Response:
+        return JSONResponse(static_meta)
+
+    async def get_state(_request: Request) -> Response:
+        return JSONResponse(board.snapshot())
+
+    async def stream(request: Request) -> Response:
+        return StreamingResponse(
+            sse_events(board, request.is_disconnected),
+            media_type="text/event-stream",
+            headers={"X-Accel-Buffering": "no"},
+        )
+
+    async def health(_request: Request) -> Response:
+        return JSONResponse({"ok": True})
+
+    async def post_fault(request: Request) -> Response:
+        if not can_control or publish is None:
+            return JSONResponse({"error": "control is switched off"}, status_code=403)
+        given = request.headers.get("x-control-token", "")
+        if not hmac.compare_digest(given.encode(), control_token.encode()):
+            return JSONResponse({"error": "wrong or missing control token"}, status_code=401)
+        body = await request.body()
+        if len(body) > MAX_BODY_BYTES:
+            return JSONResponse({"error": "request too large"}, status_code=413)
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return JSONResponse({"error": "the body is not JSON"}, status_code=400)
+        if not isinstance(data, dict):
+            return JSONResponse({"error": "the body is not an object"}, status_code=400)
+        route_id, count, delay_s = data.get("route_id"), data.get("count"), data.get("delay_s")
+        if route_id not in route_ids:
+            return JSONResponse({"error": "unknown route"}, status_code=422)
+        if type(count) is not int or not 1 <= count <= MAX_COMMAND_TRIPS:
+            return JSONResponse({"error": "count is out of range"}, status_code=422)
+        if type(delay_s) is not int or not 1 <= delay_s <= MAX_COMMAND_DELAY_S:
+            return JSONResponse({"error": "delay_s is out of range"}, status_code=422)
+        now = time.monotonic()
+        if now - last_fault["at"] < FAULT_MIN_GAP_S:
+            return JSONResponse({"error": "too many requests"}, status_code=429)
+        last_fault["at"] = now
+        command = {
+            "cmd": "delay_next_starts",
+            "route_id": route_id,
+            "count": count,
+            "delay_s": delay_s,
+        }
+        await asyncio.to_thread(publish, command)
+        return JSONResponse({"accepted": command}, status_code=202)
+
+    return Starlette(
+        routes=[
+            Route("/", index),
+            Route("/healthz", health),
+            Route("/api/meta", get_meta),
+            Route("/api/state", get_state),
+            Route("/api/stream", stream),
+            Route("/api/fault", post_fault, methods=["POST"]),
+            Mount("/static", StaticFiles(directory=STATIC_DIR), name="static"),
+        ],
+        middleware=[Middleware(_SecurityHeaders)],
+    )

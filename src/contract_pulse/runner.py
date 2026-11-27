@@ -111,6 +111,7 @@ def run_simulator(
     *,
     start_ms: int,
     speed: float,
+    control: Source | None = None,
     log: Log = log_json,
     tick_s: float = 0.2,
     report_every_s: float = 10.0,
@@ -130,6 +131,14 @@ def run_simulator(
     try:
         while not should_stop():
             sim_now_ms = start_ms + int((now() - started) * speed * 1000)
+            if control is not None:
+                for message in control.poll(20, 0.0):
+                    try:
+                        command = json.loads(message.value)
+                    except ValueError:
+                        command = None
+                    delayed = simulator.apply_command(command, sent_until_ms)
+                    log("simulator_command", accepted=bool(delayed), trips=delayed)
             for _ts_ms, imei, line in simulator.packets(sent_until_ms, sim_now_ms):
                 sink.send(Message(topic, imei, line))
                 written += 1
@@ -141,5 +150,7 @@ def run_simulator(
             sleep(tick_s)
     finally:
         sink.flush()
+        if control is not None:
+            control.close()
         log("simulator_stopped", written=written)
     return written

@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ROLES = ("simulator", "gate", "trips", "engine")
+ROLES = ("simulator", "gate", "trips", "engine", "dashboard")
 STAGE_ROLES = ("gate", "trips", "engine")
 SECURITY_PROTOCOLS = ("PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL")
 SASL_MECHANISMS = ("PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512")
@@ -43,6 +43,7 @@ class Topics:
     money_state: str
     money_ledger: str
     alerts: str
+    control: str
 
     def all(self) -> tuple[str, ...]:
         return (
@@ -53,6 +54,7 @@ class Topics:
             self.money_state,
             self.money_ledger,
             self.alerts,
+            self.control,
         )
 
 
@@ -67,6 +69,8 @@ class Settings:
     scenario_path: str
     sim_start: str
     sim_speed: float
+    http_port: int
+    control_token: str = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +126,7 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         money_state=name("CP_TOPIC_MONEY_STATE", "money_state"),
         money_ledger=name("CP_TOPIC_MONEY_LEDGER", "money_ledger"),
         alerts=name("CP_TOPIC_ALERTS", "alerts"),
+        control=name("CP_TOPIC_CONTROL", "control"),
     )
     if len(set(topics.all())) != len(topics.all()):
         raise ConfigError("two topic settings name the same topic")
@@ -135,6 +140,16 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     sim_start = env.get("CP_SIM_START", "05:55")
     if not _CLOCK.match(sim_start):
         raise ConfigError("CP_SIM_START is not HH:MM")
+    try:
+        port = int(env.get("CP_HTTP_PORT", "8080"))
+    except ValueError:
+        raise ConfigError("CP_HTTP_PORT is not a number") from None
+    if not 1024 <= port <= 65535:
+        raise ConfigError("CP_HTTP_PORT must be between 1024 and 65535")
+    # The token that allows a fault to be put into the demo. Empty means: not allowed.
+    token = env.get("CP_CONTROL_TOKEN", "")
+    if token and (len(token) < 16 or token.strip().lower() in PLACEHOLDERS):
+        raise ConfigError("CP_CONTROL_TOKEN must have 16 characters or more")
 
     return Settings(
         role=role,
@@ -146,6 +161,8 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         scenario_path=env.get("CP_SCENARIO", "scenarios/demo-depot.toml"),
         sim_start=sim_start,
         sim_speed=speed,
+        http_port=port,
+        control_token=token,
     )
 
 

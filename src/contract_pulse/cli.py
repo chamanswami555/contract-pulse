@@ -113,6 +113,10 @@ def run_block(_args: argparse.Namespace) -> int:
 
     created = ensure_topics(kafka, settings.topics.all())
     log_json("topics_ready", role=settings.role, run=settings.run, created=created)
+    if settings.role == "dashboard":
+        from contract_pulse.dashboard import serve
+
+        return serve(settings, kafka, contract, scenario)
     stop = _StopFlag()
     sink = KafkaSink(kafka)
     if settings.role == "simulator":
@@ -123,6 +127,10 @@ def run_block(_args: argparse.Namespace) -> int:
             stop,
             start_ms=_clock_ms(scenario, settings.sim_start),
             speed=settings.sim_speed,
+            # Only commands that come from now on: an old command must not act again.
+            control=KafkaSource(
+                kafka, settings.topics.control, settings.group, replay=True, from_end=True
+            ),
         )
         return 0
     if settings.role in STAGE_ROLES:
@@ -136,6 +144,26 @@ def run_block(_args: argparse.Namespace) -> int:
         return 0
     print(f"error: role {settings.role} cannot run", file=sys.stderr)
     return 2
+
+
+def preview(args: argparse.Namespace) -> int:
+    from contract_pulse.dashboard import serve_preview
+
+    try:
+        contract = load_contract(args.contract)
+        scenario = load_scenario(args.scenario)
+    except (OSError, ContractError, ScenarioError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    print(f"open http://127.0.0.1:{args.port}/  (Ctrl+C stops it)")
+    return serve_preview(
+        contract,
+        scenario,
+        port=args.port,
+        start_ms=_clock_ms(scenario, args.start),
+        speed=args.speed,
+        control_token=os.environ.get("CP_CONTROL_TOKEN", ""),
+    )
 
 
 def make_topics(_args: argparse.Namespace) -> int:
@@ -209,6 +237,16 @@ def main(argv: list[str] | None = None) -> int:
 
     topics_parser = commands.add_parser("topics", help="create the topics of this run")
     topics_parser.set_defaults(handler=make_topics)
+
+    preview_parser = commands.add_parser(
+        "preview", help="serve the screen on this machine, no broker needed"
+    )
+    preview_parser.add_argument("--contract", default=str(root / "contracts" / "ebus-gcc.toml"))
+    preview_parser.add_argument("--scenario", default=str(root / "scenarios" / "demo-depot.toml"))
+    preview_parser.add_argument("--port", type=int, default=8080)
+    preview_parser.add_argument("--start", default="06:05", help="local time HH:MM")
+    preview_parser.add_argument("--speed", type=float, default=10.0)
+    preview_parser.set_defaults(handler=preview)
 
     args = parser.parse_args(argv)
     if args.env_file:

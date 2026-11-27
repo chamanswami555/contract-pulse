@@ -19,6 +19,8 @@ from contract_pulse.geo import bearing_deg, interpolate
 from contract_pulse.scenario import Bus, Fault, Route, Scenario, Stop, Trip, build_plan
 
 IGNITION_LEAD_MS = 300_000
+MAX_COMMAND_TRIPS = 50
+MAX_COMMAND_DELAY_S = 3600
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +127,40 @@ class Simulator:
 
     def actual_trips(self, bus_id: str) -> list[ActualTrip]:
         return list(self._actual[bus_id])
+
+    def apply_command(self, command: object, now_ms: int) -> list[str]:
+        """Apply one demo command. Returns the ids of the trips it delayed.
+
+        The only command is `delay_next_starts`: the next `count` trips of a
+        route that have not started yet start `delay_s` seconds late. A command
+        that is unknown or out of range changes nothing: the control topic is
+        input from outside and is not trusted.
+        """
+        if not isinstance(command, dict) or command.get("cmd") != "delay_next_starts":
+            return []
+        route_id, count, delay_s = (
+            command.get("route_id"),
+            command.get("count"),
+            command.get("delay_s"),
+        )
+        if not isinstance(route_id, str) or type(count) is not int or type(delay_s) is not int:
+            return []
+        if not 1 <= count <= MAX_COMMAND_TRIPS or not 1 <= delay_s <= MAX_COMMAND_DELAY_S:
+            return []
+        changed: list[str] = []
+        for trip in self.plan:
+            if len(changed) == count:
+                break
+            if trip.route_id != route_id or trip.trip_id in self._delays:
+                continue
+            if trip.scheduled_start_ms <= now_ms:
+                continue
+            try:
+                self.add_fault(Fault(trip.trip_id, "late_start", delay_s), now_ms=now_ms)
+            except ValueError:  # the trip has started after all
+                continue
+            changed.append(trip.trip_id)
+        return changed
 
     def state_at(self, bus: Bus, ts_ms: int) -> BusState:
         """Where the bus is at a moment, and what it is doing."""

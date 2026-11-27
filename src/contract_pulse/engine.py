@@ -306,7 +306,7 @@ class Engine:
                         if need <= trips_left
                         else (
                             f"The month cannot reach the guaranteed level any more "
-                            f"({trips_left} trips are left, {need} would be needed). "
+                            f"({trips_left:,} trips are left, {need:,} would be needed). "
                             f"Every late start avoided now saves "
                             f"{rupees(self._late_cost_paise(counts))}."
                         )

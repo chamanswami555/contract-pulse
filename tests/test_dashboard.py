@@ -1,0 +1,326 @@
+"""The board, the web routes and the demo commands, with no broker."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+import pytest
+from starlette.testclient import TestClient
+
+from contract_pulse.board import Board
+from contract_pulse.contract import Contract
+from contract_pulse.dashboard import feed_board
+from contract_pulse.gate import Gate
+from contract_pulse.pipeline import LocalPipeline
+from contract_pulse.runner import run_simulator
+from contract_pulse.scenario import Scenario
+from contract_pulse.simulator import Simulator
+from contract_pulse.stages import Message
+from contract_pulse.web import create_app, sse_events
+
+HOUR_MS = 3_600_000
+TOKEN = "a-test-token-of-24-chars"
+
+
+def morning_board(contract: Contract, scenario: Scenario) -> tuple[Board, LocalPipeline]:
+    """A board fed with everything the pipeline wrote between 05:54 and 07:30."""
+    pipeline = LocalPipeline(contract, scenario)
+    board = Board()
+    positions = Gate(scenario)  # its own gate: the pipeline's gate would see a duplicate
+    day = scenario.day_start_ms()
+    for _ts, _imei, line in pipeline.simulator.packets(
+        day + int(5.9 * HOUR_MS), day + int(7.5 * HOUR_MS)
+    ):
+        board.apply(positions.process(line))
+        for out in pipeline.feed(line):
+            board.apply(out)
+    for trip_event in pipeline.result.trip_events:
+        board.apply(trip_event)
+    return board, pipeline
+
+
+@pytest.fixture(scope="module")
+def morning(contract: Contract, scenario: Scenario) -> tuple[Board, LocalPipeline]:
+    return morning_board(contract, scenario)
+
+
+def test_the_board_shows_what_the_pipeline_wrote(
+    morning: tuple[Board, LocalPipeline], scenario: Scenario
+) -> None:
+    board, pipeline = morning
+    result = pipeline.result
+    shot = board.snapshot()
+    final = result.kpi_states[-1]
+    assert shot["kpi"]["trips_due"] == final.trips_due
+    assert shot["kpi"]["damages_paise"] == final.damages_paise
+
+    saved = [a for a in result.alerts if a.severity == "saved"]
+    late = [a for a in result.alerts if a.severity in ("loss", "notice")]
+    warnings = [a for a in result.alerts if a.severity == "warning"]
+    assert shot["today"]["warnings"] == len(warnings) == 12
+    assert shot["today"]["saved"] == len(saved) == 3
+    assert shot["today"]["late"] == len(late) == 9
+    assert shot["today"]["saved_paise"] == sum(a.money_at_risk_paise for a in saved)
+    assert shot["today"]["loss_paise"] == sum(a.money_at_risk_paise for a in late)
+    assert shot["today"]["ledger_sum_paise"] == sum(e.delta_paise for e in result.ledger)
+    assert shot["open_warnings"] == []  # every warning ended as saved or late
+    assert len(shot["buses"]) == len(scenario.buses)
+    assert shot["history"][-1][1] == final.damages_paise
+    assert all(entry["delta_paise"] > 0 for entry in shot["ledger"])
+
+    # One mark for each start, in order: o on time, s saved, l late.
+    results = [e for e in result.trip_events if e.kind == "start_result"]
+    assert shot["starts"] == {"on_time": len(results) - 12, "saved": 3, "late": 9}
+    assert len(shot["tape"]) == min(180, len(results))
+    assert set(shot["tape"]) <= {"o", "s", "l"}
+
+
+def test_the_same_message_twice_changes_no_count(
+    morning: tuple[Board, LocalPipeline],
+) -> None:
+    board, pipeline = morning
+    before = board.snapshot()["today"]
+    for alert in pipeline.result.alerts:
+        board.apply(alert)
+    for entry in pipeline.result.ledger:
+        board.apply(entry)
+    board.apply(pipeline.result.kpi_states[0])  # an old state after a newer one
+    after = board.snapshot()
+    assert after["today"] == before
+    assert after["kpi"]["trips_due"] == pipeline.result.kpi_states[-1].trips_due
+
+
+def test_a_warning_stays_open_until_its_trip_is_settled(
+    contract: Contract, scenario: Scenario
+) -> None:
+    board = Board()
+    pipeline = LocalPipeline(contract, scenario)
+    day = scenario.day_start_ms()
+    # Stop at 06:13: the first two buses were warned at 06:12 and are not settled yet.
+    for _ts, _imei, line in pipeline.simulator.packets(
+        day + int(5.9 * HOUR_MS), day + 6 * HOUR_MS + 13 * 60_000
+    ):
+        for out in pipeline.feed(line):
+            board.apply(out)
+    shot = board.snapshot()
+    assert len(shot["open_warnings"]) == 2
+    assert {w["severity"] for w in shot["open_warnings"]} == {"warning"}
+
+
+class ListSource:
+    def __init__(self, messages: list[Message]) -> None:
+        self._messages = list(messages)
+
+    def poll(self, max_messages: int, timeout_s: float) -> list[Message]:
+        batch, self._messages = self._messages, []
+        return batch
+
+    def commit(self) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
+
+    def empty(self) -> bool:
+        return not self._messages
+
+
+def test_the_feeder_skips_what_is_not_a_message(
+    morning: tuple[Board, LocalPipeline],
+) -> None:
+    _, pipeline = morning
+    good = [Message("t", "k", a.to_json()) for a in pipeline.result.alerts[:3]]
+    source = ListSource([Message("t", "k", "not json"), *good, Message("t", "k", '{"v":1}')])
+    board = Board()
+    applied = feed_board(board, [source], source.empty, log=lambda *a, **k: None)
+    assert applied == 3
+    assert len(board.snapshot()["alerts"]) == 3
+
+
+def client(
+    board: Board, contract: Contract, scenario: Scenario, sent: list[dict[str, Any]], token: str
+) -> TestClient:
+    app = create_app(board, contract, scenario, publish=sent.append, control_token=token)
+    return TestClient(app)
+
+
+def test_read_routes_and_security_headers(
+    morning: tuple[Board, LocalPipeline], contract: Contract, scenario: Scenario
+) -> None:
+    board, _ = morning
+    web = client(board, contract, scenario, [], TOKEN)
+    meta = web.get("/api/meta")
+    assert meta.status_code == 200
+    assert meta.json()["synthetic"] is True
+    assert meta.json()["rule"]["clause"] == "20.4"
+    assert len(meta.json()["routes"]) == len(scenario.routes)
+    assert meta.json()["can_control"] is True
+    assert "default-src 'self'" in meta.headers["content-security-policy"]
+    assert meta.headers["x-content-type-options"] == "nosniff"
+
+    state = web.get("/api/state")
+    assert state.status_code == 200
+    assert state.json()["today"]["warnings"] == 12
+    assert web.get("/healthz").json() == {"ok": True}
+    page = web.get("/")
+    assert page.status_code == 200
+    assert "text/html" in page.headers["content-type"]
+
+
+FAULT = {"route_id": "R3", "count": 5, "delay_s": 420}
+
+
+def test_a_fault_needs_the_token(contract: Contract, scenario: Scenario) -> None:
+    sent: list[dict[str, Any]] = []
+    web = client(Board(), contract, scenario, sent, TOKEN)
+    assert web.post("/api/fault", json=FAULT).status_code == 401
+    wrong = web.post("/api/fault", json=FAULT, headers={"X-Control-Token": TOKEN[:-1] + "x"})
+    assert wrong.status_code == 401
+    assert sent == []
+
+    ok = web.post("/api/fault", json=FAULT, headers={"X-Control-Token": TOKEN})
+    assert ok.status_code == 202
+    assert sent == [{"cmd": "delay_next_starts", **FAULT}]
+
+    # A second request at once is refused: one fault in two seconds at most.
+    again = web.post("/api/fault", json=FAULT, headers={"X-Control-Token": TOKEN})
+    assert again.status_code == 429
+    assert len(sent) == 1
+
+
+def test_with_no_token_set_the_fault_route_is_closed(
+    contract: Contract, scenario: Scenario
+) -> None:
+    sent: list[dict[str, Any]] = []
+    web = client(Board(), contract, scenario, sent, "")
+    assert web.get("/api/meta").json()["can_control"] is False
+    assert web.post("/api/fault", json=FAULT, headers={"X-Control-Token": ""}).status_code == 403
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {**FAULT, "route_id": "R99"},
+        {**FAULT, "count": 0},
+        {**FAULT, "count": 51},
+        {**FAULT, "count": "5"},
+        {**FAULT, "count": True},
+        {**FAULT, "delay_s": 0},
+        {**FAULT, "delay_s": 3601},
+        {"route_id": "R3"},
+    ],
+)
+def test_a_fault_out_of_range_is_refused(
+    contract: Contract, scenario: Scenario, body: dict[str, Any]
+) -> None:
+    sent: list[dict[str, Any]] = []
+    web = client(Board(), contract, scenario, sent, TOKEN)
+    response = web.post("/api/fault", json=body, headers={"X-Control-Token": TOKEN})
+    assert response.status_code == 422
+    assert sent == []
+
+
+def test_a_body_that_is_not_json_or_too_large_is_refused(
+    contract: Contract, scenario: Scenario
+) -> None:
+    web = client(Board(), contract, scenario, [], TOKEN)
+    headers = {"X-Control-Token": TOKEN}
+    assert web.post("/api/fault", content=b"{", headers=headers).status_code == 400
+    assert web.post("/api/fault", content=b"[1]", headers=headers).status_code == 400
+    assert web.post("/api/fault", content=b" " * 3000, headers=headers).status_code == 413
+
+
+def test_the_stream_sends_the_picture_only_when_it_changed(
+    morning: tuple[Board, LocalPipeline],
+) -> None:
+    board, pipeline = morning
+    loops = {"left": 3}
+
+    async def is_disconnected() -> bool:
+        loops["left"] -= 1
+        return loops["left"] < 0
+
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    async def collect() -> list[str]:
+        return [chunk async for chunk in sse_events(board, is_disconnected, sleep=no_sleep)]
+
+    chunks = asyncio.run(collect())
+    assert len(chunks) == 1  # three loops, one picture: nothing changed in between
+    assert chunks[0].startswith("data: ") and chunks[0].endswith("\n\n")
+    assert json.loads(chunks[0][6:])["kpi"]["trips_due"] == pipeline.result.kpi_states[-1].trips_due
+
+
+def test_a_command_delays_the_next_starts_of_one_route(scenario: Scenario) -> None:
+    simulator = Simulator(scenario)
+    now = scenario.day_start_ms() + 7 * HOUR_MS
+    command = {"cmd": "delay_next_starts", "route_id": "R3", "count": 4, "delay_s": 420}
+    delayed = simulator.apply_command(command, now)
+    assert len(delayed) == 4
+    by_id = {trip.trip_id: trip for trip in simulator.plan}
+    assert all(by_id[t].route_id == "R3" and by_id[t].scheduled_start_ms > now for t in delayed)
+    for trip_id in delayed:
+        actual = next(
+            a for a in simulator.actual_trips(by_id[trip_id].bus_id) if a.trip.trip_id == trip_id
+        )
+        assert actual.start_ms - actual.trip.scheduled_start_ms >= 420_000
+    # The same command again takes the four trips after those, not the same ones.
+    assert set(simulator.apply_command(command, now)).isdisjoint(delayed)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        None,
+        "delay",
+        [],
+        {"cmd": "shutdown"},
+        {"cmd": "delay_next_starts", "route_id": "R99", "count": 3, "delay_s": 420},
+        {"cmd": "delay_next_starts", "route_id": "R3", "count": 500, "delay_s": 420},
+        {"cmd": "delay_next_starts", "route_id": "R3", "count": 3, "delay_s": -5},
+        {"cmd": "delay_next_starts", "route_id": "R3", "count": 3.5, "delay_s": 420},
+        {"cmd": "delay_next_starts", "route_id": ["R3"], "count": 3, "delay_s": 420},
+    ],
+)
+def test_a_wrong_command_changes_nothing(scenario: Scenario, command: object) -> None:
+    simulator = Simulator(scenario)
+    assert simulator.apply_command(command, scenario.day_start_ms() + 7 * HOUR_MS) == []
+
+
+def test_the_simulator_loop_applies_a_command_from_the_control_topic(scenario: Scenario) -> None:
+    simulator = Simulator(scenario)
+    command = {"cmd": "delay_next_starts", "route_id": "R4", "count": 2, "delay_s": 600}
+    control = ListSource([Message("control", "command", json.dumps(command))])
+    logged: list[tuple[str, dict[str, Any]]] = []
+    ticks = {"left": 2}
+
+    class Sink:
+        def send(self, message: Message) -> None:
+            return None
+
+        def flush(self) -> None:
+            return None
+
+    def sleep(_seconds: float) -> None:
+        ticks["left"] -= 1
+
+    run_simulator(
+        simulator,
+        Sink(),
+        "raw",
+        lambda: ticks["left"] <= 0,
+        start_ms=scenario.day_start_ms() + 7 * HOUR_MS,
+        speed=30.0,
+        control=control,
+        log=lambda event, **fields: logged.append((event, fields)),
+        now=lambda: 0.0,
+        sleep=sleep,
+    )
+    commands = [fields for event, fields in logged if event == "simulator_command"]
+    assert len(commands) == 1
+    assert commands[0]["accepted"] is True
+    assert len(commands[0]["trips"]) == 2

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contract Pulse: live contract money at risk for a bus depot</title>
+<meta name="description" content="A live view of the contract money a bus depot stands to lose, with the clause and the cause behind every rupee. All data on this page is synthetic.">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the figures</a>
+
+<header class="bar">
+  <div class="container bar__row">
+    <a class="wordmark" href="/" aria-label="Contract Pulse, home">contract pulse</a>
+    <p class="bar__depot" id="depot-name">Depot</p>
+    <p class="bar__clock"><span class="visually-hidden">Depot time </span><time id="sim-clock" class="num">--:--:--</time></p>
+    <p class="chip" id="stream-status" role="status">Connecting</p>
+  </div>
+</header>
+
+<p class="notice" id="stream-error" hidden>The live stream stopped. The page is trying again; the figures below are the last ones received.</p>
+
+<main id="main" class="container">
+
+  <section class="summary" aria-labelledby="money-title">
+    <div class="money">
+      <h1 id="money-title">Damages if the month closed now</h1>
+      <p class="money__figure num" id="money-figure" aria-live="off">
+        <span class="skeleton skeleton--figure" aria-hidden="true"></span>
+        <span class="visually-hidden">Waiting for the first figures</span>
+      </p>
+      <p class="money__line" id="money-line">Waiting for the first trip results of the day.</p>
+      <p class="money__rule" id="money-rule"></p>
+
+    <dl class="stats" id="stats">
+      <div><dt>The next late start costs</dt><dd class="num" id="stat-next">&hellip;</dd></div>
+      <div><dt>Best month end still possible</dt><dd class="num" id="stat-best">&hellip;</dd><dd class="stats__note" id="stat-best-note"></dd></div>
+      <div><dt>Kept today by acting on a warning</dt><dd class="num" id="stat-saved">&hellip;</dd><dd class="stats__note" id="stat-saved-note"></dd></div>
+      <div><dt>Added today by late starts</dt><dd class="num" id="stat-lost">&hellip;</dd><dd class="stats__note" id="stat-lost-note"></dd></div>
+    </dl>
+    </div>
+
+    <div class="queue" aria-labelledby="queue-title">
+      <h2 id="queue-title">Buses at risk now</h2>
+      <ol class="queue__list" id="queue-list"></ol>
+      <p class="queue__empty" id="queue-empty">No bus is at risk. A bus comes up here when it is still at its first stop 2 minutes after the planned start.</p>
+    </div>
+  </section>
+
+  <section class="split">
+    <div class="panel" aria-labelledby="map-title">
+      <h2 id="map-title">Where the buses are</h2>
+      <svg class="map" id="map" role="img" aria-label="Map of the depot's routes with the live position of each bus" viewBox="0 0 1000 620"></svg>
+      <ul class="legend" id="map-legend" aria-label="Map key">
+        <li><span class="swatch swatch--moving" aria-hidden="true"></span><span id="legend-moving">On a trip</span></li>
+        <li><span class="swatch swatch--parked" aria-hidden="true"></span><span id="legend-parked">Waiting at a stop</span></li>
+        <li><span class="swatch swatch--risk" aria-hidden="true"></span><span id="legend-risk">At risk of a late start</span></li>
+        <li><span class="swatch swatch--late" aria-hidden="true"></span><span id="legend-late">Counted late, not yet away</span></li>
+      </ul>
+    </div>
+
+    <div class="panel" aria-labelledby="chart-title">
+      <h2 id="chart-title">Damages through the day</h2>
+      <svg class="chart" id="chart" role="img" aria-label="Line chart of the damages figure through the day" viewBox="0 0 600 240"></svg>
+      <p class="caption" id="chart-caption">The line appears with the first trip result.</p>
+
+      <h2 id="tape-title" class="panel__second">The latest starts, one square each</h2>
+      <div class="tape" id="tape" role="img" aria-label="The latest trip starts in order"></div>
+      <ul class="legend" aria-label="Square key">
+        <li><span class="swatch swatch--ontime" aria-hidden="true"></span><span id="tape-ontime">On time</span></li>
+        <li><span class="swatch swatch--saved" aria-hidden="true"></span><span id="tape-saved">Warned, then left in time</span></li>
+        <li><span class="swatch swatch--late" aria-hidden="true"></span><span id="tape-late">Late</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section aria-labelledby="events-title" class="events">
+    <h2 id="events-title">Every rupee, its clause and its cause</h2>
+    <div class="table-wrap">
+      <table id="events">
+        <thead>
+          <tr>
+            <th scope="col">Time</th>
+            <th scope="col">What happened</th>
+            <th scope="col">Bus</th>
+            <th scope="col">Route</th>
+            <th scope="col">Clause</th>
+            <th scope="col" class="num">Money</th>
+            <th scope="col">What it means</th>
+          </tr>
+        </thead>
+        <tbody id="events-body"></tbody>
+      </table>
+    </div>
+    <p class="events__empty" id="events-empty">No late start and no saved start yet today. Each one is listed here with the money it moved.</p>
+  </section>
+
+  <section class="control" aria-labelledby="control-title">
+    <details id="control">
+      <summary><h2 id="control-title">Put a fault into the demo</h2></summary>
+      <p class="control__lede">Hold back the next buses of one route, as a blocked depot gate would. The pipeline is not told: it has to find the late starts from the positions alone.</p>
+      <form id="fault-form" novalidate>
+        <label for="fault-route">Route</label>
+        <select id="fault-route" name="route_id"></select>
+        <label for="fault-count">Buses held back</label>
+        <input id="fault-count" name="count" type="number" inputmode="numeric" min="1" max="50" value="5" required>
+        <label for="fault-delay">Minutes late</label>
+        <input id="fault-delay" name="delay_min" type="number" inputmode="numeric" min="1" max="60" value="7" required>
+        <label for="fault-token">Control token</label>
+        <input id="fault-token" name="token" type="password" autocomplete="off" spellcheck="false" required>
+        <button type="submit" class="btn" id="fault-send">Hold the buses back</button>
+      </form>
+      <p class="control__result" id="fault-result" role="status"></p>
+    </details>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="container">
+    <p id="foot-contract">Every depot, bus, stop and figure on this page is synthetic.</p>
+  </div>
+</footer>
+</body>
+</html>

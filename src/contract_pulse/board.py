@@ -1,0 +1,176 @@
+"""The state behind the screen, built only from the messages of the pipeline.
+
+The board holds no truth of its own. It folds the output topics (money state,
+ledger, alerts, positions) into one picture. Start it again and it reads the
+topics again and shows the same picture: the topics are the store.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections import deque
+from typing import Any
+
+from contract_pulse.events import Alert, Event, KpiState, LedgerEntry, Position, TripEvent
+
+MAX_ALERTS = 60
+MAX_TAPE = 180
+MAX_LEDGER = 40
+MAX_HISTORY = 1500
+HISTORY_BUCKET_MS = 60_000
+
+
+class Board:
+    """Thread-safe: one thread feeds events, the web server reads snapshots."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._version = 0
+        self._seen: set[str] = set()
+        self._kpi: KpiState | None = None
+        self._alerts: deque[Alert] = deque(maxlen=MAX_ALERTS)
+        self._ledger: deque[LedgerEntry] = deque(maxlen=MAX_LEDGER)
+        self._history: deque[tuple[int, int, str]] = deque(maxlen=MAX_HISTORY)
+        self._open_warnings: dict[str, Alert] = {}
+        self._bus_flag: dict[str, str] = {}
+        self._buses: dict[str, Position] = {}
+        self._sim_time_ms = 0
+        self._ledger_sum_paise = 0
+        self._warnings = 0
+        self._saved = 0
+        self._saved_paise = 0
+        self._late = 0
+        self._loss_paise = 0
+        # One mark for each start of the day, in order: o on time, s saved, l late.
+        self._tape: deque[str] = deque(maxlen=MAX_TAPE)
+        self._starts = {"o": 0, "s": 0, "l": 0}
+        self._warned_trips: set[str] = set()
+
+    @property
+    def version(self) -> int:
+        return self._version
+
+    def apply(self, event: Event) -> None:
+        with self._lock:
+            if isinstance(event, Position):
+                self._on_position(event)
+            elif isinstance(event, KpiState):
+                self._on_kpi(event)
+            elif isinstance(event, LedgerEntry):
+                self._on_ledger(event)
+            elif isinstance(event, Alert):
+                self._on_alert(event)
+            elif isinstance(event, TripEvent):
+                self._on_trip_event(event)
+            else:
+                return
+            self._version += 1
+
+    def _on_trip_event(self, event: TripEvent) -> None:
+        if event.event_id in self._seen:
+            return
+        self._seen.add(event.event_id)
+        if event.kind == "start_at_risk":
+            self._warned_trips.add(event.trip_id)
+        elif event.kind == "start_result" and event.on_time is not None:
+            if not event.on_time:
+                mark = "l"
+            elif event.trip_id in self._warned_trips:
+                mark = "s"
+            else:
+                mark = "o"
+            self._tape.append(mark)
+            self._starts[mark] += 1
+
+    def _on_position(self, position: Position) -> None:
+        known = self._buses.get(position.bus_id)
+        if known is not None and position.ts_ms < known.ts_ms:
+            return
+        self._buses[position.bus_id] = position
+        self._sim_time_ms = max(self._sim_time_ms, position.ts_ms)
+        if position.speed_kmh > 0 and self._bus_flag.get(position.bus_id) == "late":
+            del self._bus_flag[position.bus_id]  # the late bus is on its way now
+
+    def _on_kpi(self, state: KpiState) -> None:
+        # On a replay an older state can come after a newer one: the higher count wins.
+        if self._kpi is not None and state.trips_due < self._kpi.trips_due:
+            return
+        self._kpi = state
+        self._sim_time_ms = max(self._sim_time_ms, state.as_of_ms)
+        bucket = state.as_of_ms // HISTORY_BUCKET_MS
+        point = (state.as_of_ms, state.damages_paise, state.value_pct)
+        if self._history and self._history[-1][0] // HISTORY_BUCKET_MS == bucket:
+            self._history[-1] = point
+        else:
+            self._history.append(point)
+
+    def _on_ledger(self, entry: LedgerEntry) -> None:
+        if entry.event_id in self._seen:
+            return
+        self._seen.add(entry.event_id)
+        self._ledger_sum_paise += entry.delta_paise
+        if entry.delta_paise > 0:
+            self._ledger.appendleft(entry)
+
+    def _on_alert(self, alert: Alert) -> None:
+        if alert.event_id in self._seen:
+            return
+        self._seen.add(alert.event_id)
+        self._alerts.appendleft(alert)
+        self._sim_time_ms = max(self._sim_time_ms, alert.ts_ms)
+        if alert.severity == "warning":
+            self._warnings += 1
+            self._open_warnings[alert.trip_id] = alert
+            self._bus_flag[alert.bus_id] = "at_risk"
+        elif alert.severity == "saved":
+            self._saved += 1
+            self._saved_paise += alert.money_at_risk_paise
+            self._open_warnings.pop(alert.trip_id, None)
+            self._bus_flag.pop(alert.bus_id, None)
+        elif alert.severity in ("loss", "notice"):
+            self._late += 1
+            self._loss_paise += alert.money_at_risk_paise
+            self._open_warnings.pop(alert.trip_id, None)
+            self._bus_flag[alert.bus_id] = "late"
+
+    def snapshot(self) -> dict[str, Any]:
+        """Everything the screen shows, as plain JSON data."""
+        with self._lock:
+            return {
+                "version": self._version,
+                "sim_time_ms": self._sim_time_ms,
+                "kpi": self._kpi.to_dict() if self._kpi else None,
+                "today": {
+                    "warnings": self._warnings,
+                    "saved": self._saved,
+                    "saved_paise": self._saved_paise,
+                    "late": self._late,
+                    "loss_paise": self._loss_paise,
+                    "ledger_sum_paise": self._ledger_sum_paise,
+                },
+                "open_warnings": [
+                    alert.to_dict()
+                    for alert in sorted(
+                        self._open_warnings.values(), key=lambda a: a.deadline_ms or 0
+                    )
+                ],
+                "alerts": [alert.to_dict() for alert in self._alerts],
+                "ledger": [entry.to_dict() for entry in self._ledger],
+                "history": [list(point) for point in self._history],
+                "tape": "".join(self._tape),
+                "starts": {
+                    "on_time": self._starts["o"],
+                    "saved": self._starts["s"],
+                    "late": self._starts["l"],
+                },
+                "buses": [
+                    [
+                        p.bus_id,
+                        round(p.lat, 6),
+                        round(p.lon, 6),
+                        round(p.speed_kmh, 1),
+                        self._bus_flag.get(p.bus_id, "moving" if p.speed_kmh > 0 else "parked"),
+                    ]
+                    for p in sorted(self._buses.values(), key=lambda p: p.bus_id)
+                ],
+            }

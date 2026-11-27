@@ -9,6 +9,7 @@ import time
 
 from confluent_kafka import (
     OFFSET_BEGINNING,
+    OFFSET_END,
     Consumer,
     KafkaError,
     KafkaException,
@@ -56,10 +57,20 @@ class KafkaSource:
     With `replay=True` it reads the whole topic from the first message on
     every start, and saves no position. A stage that keeps state uses this:
     its state is rebuilt from the log. With `replay=False` it reads as a
-    consumer group and continues where it stopped.
+    consumer group and continues where it stopped. With `from_end=True` (and
+    `replay=True`) it skips what is already in the topic and reads only new
+    messages: right for a live view of positions.
     """
 
-    def __init__(self, kafka: KafkaSettings, topic: str, group: str, *, replay: bool) -> None:
+    def __init__(
+        self,
+        kafka: KafkaSettings,
+        topic: str,
+        group: str,
+        *,
+        replay: bool,
+        from_end: bool = False,
+    ) -> None:
         self._replay = replay
         self._consumer = Consumer(
             {
@@ -82,7 +93,10 @@ class KafkaSource:
                     raise RuntimeError(f"topic {topic} does not exist")
                 time.sleep(0.5)
             self._consumer.assign(
-                [TopicPartition(topic, partition, OFFSET_BEGINNING) for partition in partitions]
+                [
+                    TopicPartition(topic, partition, OFFSET_END if from_end else OFFSET_BEGINNING)
+                    for partition in partitions
+                ]
             )
         else:
             self._consumer.subscribe([topic])
