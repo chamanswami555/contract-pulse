@@ -150,10 +150,33 @@ class Alert(Event):
     route_id: str
     clause: str
     cause_event_id: str
+    rule_id: str = "start_punctuality"
+
+
+@dataclass(frozen=True, slots=True)
+class MoneySummary(Event):
+    """All contract money of one depot and month in one message.
+
+    `items` has one entry for each rule: id, title, clause, value, target,
+    money_paise, capped. `counters` and `source_offsets` are what the
+    engine needs to continue after a restart.
+    """
+
+    TYPE: ClassVar[str] = "money_summary"
+    event_id: str
+    depot_id: str
+    month: str
+    as_of_ms: int
+    monthly_fees_paise: int
+    total_paise: int
+    items: list[dict[str, Any]] = field(default_factory=list)
+    counters: dict[str, int] = field(default_factory=dict)
+    source_offsets: dict[str, int] = field(default_factory=dict)
 
 
 _TYPES: dict[str, type[Event]] = {
-    cls.TYPE: cls for cls in (Position, Rejected, TripEvent, KpiState, LedgerEntry, Alert)
+    cls.TYPE: cls
+    for cls in (Position, Rejected, TripEvent, KpiState, LedgerEntry, Alert, MoneySummary)
 }
 
 

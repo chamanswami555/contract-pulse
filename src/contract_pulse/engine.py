@@ -14,14 +14,23 @@ All arithmetic is exact: percentages are fractions, money is integer paise.
 from __future__ import annotations
 
 import calendar
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
+from typing import Any
 
-from contract_pulse.contract import Contract, PunctualityRule
-from contract_pulse.events import Alert, Event, KpiState, LedgerEntry, TripEvent
+from contract_pulse.contract import Contract, InfractionRule, PunctualityRule
+from contract_pulse.events import (
+    Alert,
+    Event,
+    KpiState,
+    LedgerEntry,
+    MoneySummary,
+    TripEvent,
+)
 from contract_pulse.scenario import Scenario, build_plan
-from contract_pulse.trips import AT_RISK, RESULT
+from contract_pulse.trips import AT_RISK, OVERSPEED, RESULT
 
 
 def _fraction(value: Decimal) -> Fraction:
@@ -142,6 +151,7 @@ class Engine:
         self._trips_per_day = len(build_plan(scenario))
         self._offsets: dict[int, int] = {}  # input partition -> last offset counted
         self._restored: dict[int, int] = {}  # the same, as read back after a restart
+        self._infractions: dict[tuple[str, str], int] = {}  # (depot, month) -> events
 
     @property
     def monthly_fees_paise(self) -> int:
@@ -168,7 +178,7 @@ class Engine:
         year, number = (int(part) for part in month.split("-"))
         return self._trips_per_day * calendar.monthrange(year, number)[1]
 
-    def restore(self, states: list[KpiState]) -> None:
+    def restore(self, states: Sequence[Event]) -> None:
         """Continue from money states that were read back from the output topic.
 
         The broker keeps messages for a short time only, so after a restart
@@ -178,7 +188,17 @@ class Engine:
         point is already inside the counts and is skipped.
         """
         for state in states:
-            if state.kpi_id != self._rule.kpi_id:
+            if isinstance(state, MoneySummary):
+                key = (state.depot_id, state.month)
+                self._infractions[key] = max(
+                    self._infractions.get(key, 0), state.counters.get("overspeed", 0)
+                )
+            if not isinstance(state, KpiState | MoneySummary):
+                continue
+            for partition, offset in state.source_offsets.items():
+                number = int(partition)
+                self._restored[number] = max(self._restored.get(number, -1), offset)
+            if not isinstance(state, KpiState) or state.kpi_id != self._rule.kpi_id:
                 continue
             key = (state.depot_id, state.month)
             known = self._counts.get(key)
@@ -186,9 +206,6 @@ class Engine:
                 self._counts[key] = _Counts(
                     state.trips_due, state.trips_on_time, state.damages_paise
                 )
-            for partition, offset in state.source_offsets.items():
-                number = int(partition)
-                self._restored[number] = max(self._restored.get(number, -1), offset)
         self._offsets.update(self._restored)
 
     def on_trip_event(self, event: TripEvent, source: tuple[int, int] | None = None) -> list[Event]:
@@ -208,7 +225,111 @@ class Engine:
             return [self._at_risk_alert(event)]
         if event.kind == RESULT and event.on_time is not None:
             return self._on_result(event, event.on_time)
+        if event.kind == OVERSPEED and self._contract.overspeed is not None:
+            return self._on_overspeed(event, self._contract.overspeed)
         return []
+
+    def _infraction_money(self, rule: InfractionRule, count: int) -> tuple[int, bool]:
+        """The charge for `count` infractions of a month, and if the cap cut it."""
+        cap = _paise(
+            Fraction(self._fees_paise) * _fraction(self._contract.infractions_cap_pct) / 100
+        )
+        amount = count * rule.amount_paise
+        return min(amount, cap), amount > cap
+
+    def _summary(self, depot_id: str, month: str, ts_ms: int) -> MoneySummary:
+        """Every rule of the contract with its money, and the total."""
+        counts = self._counts_for(depot_id, month)
+        money = punctuality_money(
+            self._rule, self._contract, self._fees_paise, counts.due, counts.on_time
+        )
+        items: list[dict[str, Any]] = [
+            {
+                "id": self._rule.kpi_id,
+                "title": self._rule.title,
+                "clause": self._rule.clause,
+                "value": f"{_pct_text(money.value_pct)}%",
+                "target": f"{self._rule.guaranteed_pct}% or more",
+                "money_paise": money.damages_paise,
+                "capped": money.capped,
+            }
+        ]
+        total = money.damages_paise
+        events = self._infractions.get((depot_id, month), 0)
+        over = self._contract.overspeed
+        if over is not None:
+            charged, capped = self._infraction_money(over, events)
+            items.append(
+                {
+                    "id": over.infraction_id,
+                    "title": over.title,
+                    "clause": over.clause,
+                    "value": f"{events} this month",
+                    "target": f"none; {rupees(over.amount_paise)} each",
+                    "money_paise": charged,
+                    "capped": capped,
+                }
+            )
+            total += charged
+        return MoneySummary(
+            event_id=f"{depot_id}:{month}:summary:{counts.due}:{events}",
+            depot_id=depot_id,
+            month=month,
+            as_of_ms=ts_ms,
+            monthly_fees_paise=self._fees_paise,
+            total_paise=total,
+            items=items,
+            counters={"overspeed": events},
+            source_offsets={str(p): o for p, o in sorted(self._offsets.items())},
+        )
+
+    def _on_overspeed(self, event: TripEvent, rule: InfractionRule) -> list[Event]:
+        month = self._scenario.month_key(event.ts_ms)
+        key = (event.depot_id, month)
+        before, _ = self._infraction_money(rule, self._infractions.get(key, 0))
+        self._infractions[key] = self._infractions.get(key, 0) + 1
+        after, capped = self._infraction_money(rule, self._infractions[key])
+        delta = after - before
+        note = " The cap of the contract is reached." if capped else ""
+        return [
+            LedgerEntry(
+                event_id=f"{event.event_id}:ledger",
+                depot_id=event.depot_id,
+                month=month,
+                kpi_id=rule.infraction_id,
+                clause=rule.clause,
+                ts_ms=event.ts_ms,
+                delta_paise=delta,
+                damages_paise=after,
+                cause_event_id=event.event_id,
+                trip_id=event.trip_id,
+                bus_id=event.bus_id,
+                explain=(
+                    f"Bus {event.bus_id} was above the speed limit: {event.evidence}. "
+                    f"{rule.title} ({rule.clause}): {rupees(rule.amount_paise)} for each event. "
+                    f"{self._infractions[key]} this month, {rupees(after)} in all.{note}"
+                ),
+            ),
+            Alert(
+                event_id=f"{event.event_id}:alert",
+                severity="loss" if delta > 0 else "notice",
+                depot_id=event.depot_id,
+                ts_ms=event.ts_ms,
+                title=f"{rule.title}: bus {event.bus_id}, route {event.route_id}",
+                money_at_risk_paise=delta,
+                deadline_ms=None,
+                action=(
+                    f"{event.evidence}. Speak to the driver and check the speed governor.{note}"
+                ),
+                trip_id=event.trip_id,
+                bus_id=event.bus_id,
+                route_id=event.route_id,
+                clause=rule.clause,
+                cause_event_id=event.event_id,
+                rule_id=rule.infraction_id,
+            ),
+            self._summary(event.depot_id, month, event.ts_ms),
+        ]
 
     def _late_cost_paise(self, counts: _Counts) -> int:
         """What the next trip costs if it starts late and not on time."""
@@ -244,6 +365,7 @@ class Engine:
             bus_id=event.bus_id,
             route_id=event.route_id,
             clause=self._rule.clause,
+            rule_id=self._rule.kpi_id,
             cause_event_id=event.event_id,
         )
 
@@ -313,6 +435,7 @@ class Engine:
                     bus_id=event.bus_id,
                     route_id=event.route_id,
                     clause=self._rule.clause,
+                    rule_id=self._rule.kpi_id,
                     cause_event_id=event.event_id,
                 )
             )
@@ -364,7 +487,9 @@ class Engine:
                     bus_id=event.bus_id,
                     route_id=event.route_id,
                     clause=self._rule.clause,
+                    rule_id=self._rule.kpi_id,
                     cause_event_id=event.event_id,
                 )
             )
+        out.append(self._summary(event.depot_id, month, event.ts_ms))
         return out

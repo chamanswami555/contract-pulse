@@ -89,13 +89,23 @@ def test_the_morning_of_the_demo_depot(contract: Contract, scenario: Scenario) -
         opening.opening_trips_due,
         opening.opening_trips_on_time,
     ).damages_paise
-    assert sum(entry.delta_paise for entry in result.ledger) == final.damages_paise - before
+    punctuality = [e for e in result.ledger if e.kpi_id == "start_punctuality"]
+    assert sum(entry.delta_paise for entry in punctuality) == final.damages_paise - before
+    # The summary adds every rule: start punctuality and the overspeed charges.
+    speeding = [e for e in result.ledger if e.kpi_id == "overspeed"]
+    assert result.summaries[-1].total_paise == final.damages_paise + sum(
+        e.delta_paise for e in speeding
+    )
 
     # A warned bus that still left in time is reported as saved, with the money it kept.
     saved = [alert for alert in result.alerts if alert.severity == "saved"]
     assert {alert.trip_id for alert in saved} == saved_faults
     assert all(alert.money_at_risk_paise > 0 for alert in saved)
-    losses = [alert for alert in result.alerts if alert.severity == "loss"]
+    losses = [
+        alert
+        for alert in result.alerts
+        if alert.severity == "loss" and alert.rule_id == "start_punctuality"
+    ]
     assert {alert.trip_id for alert in losses} == late_faults
 
 

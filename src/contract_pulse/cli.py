@@ -29,7 +29,7 @@ from contract_pulse.config import (
 )
 from contract_pulse.contract import ContractError, load_contract
 from contract_pulse.engine import rupees
-from contract_pulse.events import KpiState, from_json
+from contract_pulse.events import Event, KpiState, MoneySummary, from_json
 from contract_pulse.pipeline import LocalPipeline
 from contract_pulse.scenario import Scenario, ScenarioError, load_scenario
 
@@ -99,12 +99,12 @@ class _StopFlag:
         return self.stop
 
 
-def _saved_money_states(kafka: KafkaSettings, settings: Settings) -> list[KpiState]:
+def _saved_money_states(kafka: KafkaSettings, settings: Settings) -> list[Event]:
     """Read the money states that are still in the output topic (the engine's memory)."""
     from contract_pulse.kafka_io import KafkaSource
 
     source = KafkaSource(kafka, settings.topics.money_state, settings.group, replay=True)
-    states: list[KpiState] = []
+    states: list[Event] = []
     idle = 0
     try:
         while idle < 3:
@@ -115,7 +115,7 @@ def _saved_money_states(kafka: KafkaSettings, settings: Settings) -> list[KpiSta
                     event = from_json(message.value)
                 except ValueError:
                     continue
-                if isinstance(event, KpiState):
+                if isinstance(event, KpiState | MoneySummary):
                     states.append(event)
     finally:
         source.close()

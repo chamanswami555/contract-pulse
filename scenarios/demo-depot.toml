@@ -26,6 +26,7 @@ opening_trips_on_time = 38524
 [daily_faults]
 late_share = 0.105
 saved_share = 0.04
+overspeed_share = 0.02
 
 [[routes]]
 id = "R1"

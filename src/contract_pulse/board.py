@@ -11,7 +11,15 @@ import threading
 from collections import deque
 from typing import Any
 
-from contract_pulse.events import Alert, Event, KpiState, LedgerEntry, Position, TripEvent
+from contract_pulse.events import (
+    Alert,
+    Event,
+    KpiState,
+    LedgerEntry,
+    MoneySummary,
+    Position,
+    TripEvent,
+)
 
 MAX_ALERTS = 60
 MAX_TAPE = 180
@@ -44,6 +52,9 @@ class Board:
         self._saved_paise = 0
         self._late = 0
         self._loss_paise = 0
+        self._infractions = 0
+        self._infraction_paise = 0
+        self._summary: MoneySummary | None = None
         # One mark for each start of the day, in order: o on time, s saved, l late.
         self._tape: deque[str] = deque(maxlen=MAX_TAPE)
         self._starts = {"o": 0, "s": 0, "l": 0}
@@ -65,6 +76,9 @@ class Board:
                 self._on_alert(event)
             elif isinstance(event, TripEvent):
                 self._on_trip_event(event)
+            elif isinstance(event, MoneySummary):
+                if self._summary is None or event.as_of_ms >= self._summary.as_of_ms:
+                    self._summary = event
             else:
                 return
             self._version += 1
@@ -87,6 +101,7 @@ class Board:
             self._ledger_sum_paise = 0
             self._warnings = self._saved = self._late = 0
             self._saved_paise = self._loss_paise = 0
+            self._infractions = self._infraction_paise = 0
         return True
 
     def _on_trip_event(self, event: TripEvent) -> None:
@@ -158,6 +173,9 @@ class Board:
             self._saved_paise += alert.money_at_risk_paise
             self._open_warnings.pop(alert.trip_id, None)
             self._bus_flag.pop(alert.bus_id, None)
+        elif alert.severity in ("loss", "notice") and alert.rule_id != "start_punctuality":
+            self._infractions += 1
+            self._infraction_paise += alert.money_at_risk_paise
         elif alert.severity in ("loss", "notice"):
             self._late += 1
             self._loss_paise += alert.money_at_risk_paise
@@ -171,12 +189,15 @@ class Board:
                 "version": self._version,
                 "sim_time_ms": self._sim_time_ms,
                 "kpi": self._kpi.to_dict() if self._kpi else None,
+                "summary": self._summary.to_dict() if self._summary else None,
                 "today": {
                     "warnings": self._warnings,
                     "saved": self._saved,
                     "saved_paise": self._saved_paise,
                     "late": self._late,
                     "loss_paise": self._loss_paise,
+                    "infractions": self._infractions,
+                    "infraction_paise": self._infraction_paise,
                     "ledger_sum_paise": self._ledger_sum_paise,
                 },
                 "open_warnings": [

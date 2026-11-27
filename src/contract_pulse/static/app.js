@@ -169,9 +169,33 @@ function drawTape(tape, starts) {
 
 // ---- The money figure, the four figures and the queue ----
 
-function drawMoney(kpi) {
+function drawRules(summary) {
+  const cell = (label, text, className = "") => {
+    const td = element("td", className, text);
+    td.dataset.label = label;
+    return td;
+  };
+  byId("rules-body").replaceChildren(...summary.items.map((item) => {
+    const row = document.createElement("tr");
+    row.append(
+      cell("", item.title),
+      cell("Clause", item.clause),
+      cell("Now", item.value, "num"),
+      cell("Contract asks", item.target),
+      cell("Money", money(item.money_paise) + (item.capped ? " (cap reached)" : ""), "num"),
+    );
+    return row;
+  }));
+  byId("rules").hidden = false;
+}
+
+function drawMoney(kpi, summary) {
+  if (summary) {
+    byId("money-figure").textContent = rupees0.format(summary.total_paise / 100);
+    drawRules(summary);
+  }
   if (!kpi) return;
-  byId("money-figure").textContent = rupees0.format(kpi.damages_paise / 100);
+  if (!summary) byId("money-figure").textContent = rupees0.format(kpi.damages_paise / 100);
   byId("money-line").textContent =
     `Start punctuality is ${kpi.value_pct}% this month. The contract guarantees ${kpi.guaranteed_pct}%.`;
   const share = meta.rule.step_mode === "pro_rata" ? "each part of a percent is charged" : "only whole percents are charged";
@@ -221,6 +245,7 @@ function drawQueue(warnings, simTime) {
 // ---- The table: every saved or late start, with its money ----
 
 const EVENT_WORDS = { saved: "Left in time after a warning", loss: "Late start", notice: "Late start" };
+const RULE_WORDS = { overspeed: "Over the speed limit" };
 const EVENT_SWATCH = { saved: "swatch--saved", loss: "swatch--late", notice: "swatch--late" };
 
 function drawEvents(alerts) {
@@ -239,7 +264,7 @@ function drawEvents(alerts) {
     const what = cell("", "", "events__what");
     const swatch = element("span", `swatch ${EVENT_SWATCH[alert.severity]}`);
     swatch.setAttribute("aria-hidden", "true");
-    what.append(swatch, document.createTextNode(EVENT_WORDS[alert.severity]));
+    what.append(swatch, document.createTextNode(RULE_WORDS[alert.rule_id] || EVENT_WORDS[alert.severity]));
     const sign = alert.severity === "saved" ? "kept " : "+";
     row.append(
       cell("Time", clock(alert.ts_ms), "num"),
@@ -258,7 +283,7 @@ function drawEvents(alerts) {
 
 function render(snapshot) {
   byId("sim-clock").textContent = clock(snapshot.sim_time_ms);
-  drawMoney(snapshot.kpi);
+  drawMoney(snapshot.kpi, snapshot.summary);
   drawToday(snapshot.today);
   drawQueue(snapshot.open_warnings, snapshot.sim_time_ms);
   drawBuses(snapshot.buses);

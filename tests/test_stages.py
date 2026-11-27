@@ -56,15 +56,22 @@ def test_topics_carry_the_same_result_as_the_direct_pipeline(
         day + int(5.9 * HOUR_MS), day + int(7.0 * HOUR_MS)
     )
     assert [m.value for m in log[topics.trip_events]] == [e.to_json() for e in direct.trip_events]
-    assert [m.value for m in log[topics.money_state]] == [s.to_json() for s in direct.kpi_states]
+    money = [m.value for m in log[topics.money_state]]
+    assert [v for v in money if '"type":"kpi_state"' in v] == [
+        s.to_json() for s in direct.kpi_states
+    ]
+    assert [v for v in money if '"type":"money_summary"' in v] == [
+        s.to_json() for s in direct.summaries
+    ]
+    assert len(money) == len(direct.kpi_states) + len(direct.summaries)
     assert [m.value for m in log[topics.money_ledger]] == [e.to_json() for e in direct.ledger]
     assert [m.value for m in log[topics.alerts]] == [a.to_json() for a in direct.alerts]
     assert log[topics.rejected] == []
     assert len(log[topics.money_ledger]) > 0
 
-    last = from_json(log[topics.money_state][-1].value)
-    assert isinstance(last, KpiState)
-    assert log[topics.money_state][-1].key == "D1:2026-11:start_punctuality"
+    keys = {m.key for m in log[topics.money_state]}
+    assert keys == {"D1:2026-11:start_punctuality", "D1:2026-11:summary"}
+    assert isinstance(from_json(log[topics.money_state][0].value), KpiState)
 
 
 def test_a_replay_of_the_same_facts_changes_nothing(contract: Contract, scenario: Scenario) -> None:

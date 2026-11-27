@@ -57,7 +57,15 @@ def test_the_board_shows_what_the_pipeline_wrote(
     assert shot["kpi"]["damages_paise"] == final.damages_paise
 
     saved = [a for a in result.alerts if a.severity == "saved"]
-    late = [a for a in result.alerts if a.severity in ("loss", "notice")]
+    late = [
+        a
+        for a in result.alerts
+        if a.severity in ("loss", "notice") and a.rule_id == "start_punctuality"
+    ]
+    speeding = [a for a in result.alerts if a.rule_id == "overspeed"]
+    assert shot["today"]["infractions"] == len(speeding) > 0
+    assert shot["today"]["infraction_paise"] == 300_000 * len(speeding)
+    assert shot["summary"]["total_paise"] == result.summaries[-1].total_paise
     warnings = [a for a in result.alerts if a.severity == "warning"]
     assert shot["today"]["warnings"] == len(warnings) == 12
     assert shot["today"]["saved"] == len(saved) == 3

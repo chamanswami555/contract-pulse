@@ -117,6 +117,7 @@ class Scenario:
     faults: tuple[Fault, ...]
     daily_late_share: float = 0.0
     daily_saved_share: float = 0.0
+    overspeed_share: float = 0.0
 
     def route(self, route_id: str) -> Route:
         for route in self.routes:
@@ -286,6 +287,7 @@ def parse_scenario(data: dict[str, Any]) -> Scenario:
         faults=faults,
         daily_late_share=_share(daily, "late_share"),
         daily_saved_share=_share(daily, "saved_share"),
+        overspeed_share=_share(daily, "overspeed_share"),
     )
 
 

@@ -23,6 +23,7 @@ from contract_pulse.scenario import Trip
 AT_RISK = "start_at_risk"
 RESULT = "start_result"
 DEPARTED_LATE = "departed_late"
+OVERSPEED = "overspeed"
 
 
 @dataclass(slots=True)
@@ -45,7 +46,13 @@ class TripMatcher:
         early_allow_s: int = 120,
         allowed_lateness_s: int = 30,
         lanes: int = 1,
+        overspeed_kmh: float | None = None,
+        overspeed_min_s: int = 20,
     ) -> None:
+        self._overspeed_kmh = overspeed_kmh
+        self._overspeed_min_ms = overspeed_min_s * 1000
+        self._enroute: dict[str, Trip] = {}  # bus -> the trip it last left for
+        self._over: dict[str, tuple[int, bool]] = {}  # bus -> (above the limit since, reported)
         self._relaxation_ms = relaxation_s * 1000
         self._depart_radius_m = depart_radius_m
         self._moving_kmh = moving_kmh
@@ -56,6 +63,7 @@ class TripMatcher:
         self._queue_by_bus: dict[str, list[_TripState]] = {}
         self._next_by_bus: dict[str, int] = {}
         self._last_ts_by_bus: dict[str, int] = {}
+        self._first_ts_by_bus: dict[str, int] = {}
         self._stream_start_ms: int | None = None
         # One lane for each partition of the input topic, with the newest time seen in it.
         self._lanes = max(1, lanes)
@@ -106,10 +114,14 @@ class TripMatcher:
         # A packet older than the last one of the same bus cannot move the bus.
         in_order = position.ts_ms >= self._last_ts_by_bus.get(position.bus_id, 0)
         if position.fix and in_order:
+            self._first_ts_by_bus.setdefault(position.bus_id, position.ts_ms)
             self._last_ts_by_bus[position.bus_id] = position.ts_ms
             departure = self._check_departure(position)
             if departure is not None:
                 events.append(departure)
+            speeding = self._check_overspeed(position)
+            if speeding is not None:
+                events.append(speeding)
         self._lane_newest[lane] = max(self._lane_newest.get(lane, 0), position.ts_ms)
         if len(self._lane_newest) >= self._lanes:
             reached_ms = min(self._lane_newest.values())
@@ -159,6 +171,7 @@ class TripMatcher:
 
         state.departed = True
         self._next_by_bus[position.bus_id] += 1
+        self._enroute[position.bus_id] = trip
         delay_ms = position.ts_ms - trip.scheduled_start_ms
         delay_s = max(0, delay_ms // 1000)
         if state.result_sent:
@@ -166,6 +179,48 @@ class TripMatcher:
         state.result_sent = True
         on_time = delay_ms <= self._relaxation_ms
         return self._event(RESULT, trip, position.ts_ms, on_time, delay_s, "departed")
+
+    def _check_overspeed(self, position: Position) -> TripEvent | None:
+        """One fact for each time a bus on a trip stays above the speed limit."""
+        trip = self._enroute.get(position.bus_id)
+        limit = self._overspeed_kmh
+        if limit is None or trip is None or position.speed_kmh <= limit:
+            self._over.pop(position.bus_id, None)
+            return None
+        since_ms, reported = self._over.get(position.bus_id, (position.ts_ms, False))
+        lasted_ms = position.ts_ms - since_ms
+        if reported or lasted_ms < self._overspeed_min_ms:
+            self._over[position.bus_id] = (since_ms, reported)
+            return None
+        self._over[position.bus_id] = (since_ms, True)
+        return TripEvent(
+            event_id=f"{trip.trip_id}:overspeed:{since_ms}",
+            kind=OVERSPEED,
+            trip_id=trip.trip_id,
+            bus_id=trip.bus_id,
+            route_id=trip.route_id,
+            depot_id=trip.depot_id,
+            scheduled_start_ms=trip.scheduled_start_ms,
+            deadline_ms=position.ts_ms,
+            ts_ms=position.ts_ms,
+            on_time=None,
+            delay_s=lasted_ms // 1000,
+            evidence=(
+                f"{position.speed_kmh:.0f} km/h for {lasted_ms // 1000} s, limit {limit:.0f} km/h"
+            ),
+        )
+
+    def _watched(self, state: _TripState) -> bool:
+        """Was the bus seen at or before the planned start of this trip?
+
+        If its first packet came later, nobody saw the start, and the trip
+        gets no warning and no result: no data is not the same as a late bus.
+        """
+        first_seen = self._first_ts_by_bus.get(state.trip.bus_id)
+        if first_seen is not None and first_seen <= state.trip.scheduled_start_ms:
+            return True
+        state.departed = state.result_sent = True
+        return False
 
     def _fire_timers(self) -> list[TripEvent]:
         """Settle what the passing of time settles.
@@ -180,12 +235,12 @@ class TripMatcher:
         while self._warn_timers and self._warn_timers[0][0] < self._newest_ms:
             due_ms, trip_id = heapq.heappop(self._warn_timers)
             state = self._states[trip_id]
-            if not state.departed and not state.result_sent:
+            if not state.departed and not state.result_sent and self._watched(state):
                 events.append(self._event(AT_RISK, state.trip, due_ms, None, None, "not_departed"))
         while self._close_timers and self._close_timers[0][0] < self._watermark_ms:
             due_ms, trip_id = heapq.heappop(self._close_timers)
             state = self._states[trip_id]
-            if not state.departed and not state.result_sent:
+            if not state.departed and not state.result_sent and self._watched(state):
                 state.result_sent = True
                 events.append(self._event(RESULT, state.trip, due_ms, False, None, "window_closed"))
         return events

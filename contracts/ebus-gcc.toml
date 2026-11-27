@@ -18,6 +18,7 @@ assured_km_per_bus_month = 6000     # 72,000 km for each bus in a year
 [caps]
 kpi_damages_pct = 10.0              # clause 20.10: damages for the indicators, cap in % of Monthly Fees
 incentives_pct = 5.0                # cap on incentives in % of Monthly Fees
+infractions_pct = 5.0               # clause 20.10: infraction charges, cap in % of Monthly Fees
 
 [[kpis]]
 id = "start_punctuality"
@@ -32,3 +33,11 @@ incentive_pct_of_fees_per_pct = 0.05  # 20.4.6: 0.05% of Monthly Fees for every 
 # percent costs. "pro_rata" charges each part of a percent; "full_percent"
 # charges only whole percents. The engine supports both readings.
 step_mode = "pro_rata"
+
+[[infractions]]
+id = "overspeed"
+clause = "Schedule S, Table E"
+title = "Overspeeding"
+amount_paise = 300000               # Rs 3,000 for each infraction of category E
+limit_kmh = 50.0                    # demo value: the real limit is the one the authority notifies
+min_seconds = 20                    # our own setting: above the limit for this long counts as one event

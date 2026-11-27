@@ -29,6 +29,9 @@ MAX_COMMAND_TRIPS = 50
 MAX_COMMAND_DELAY_S = 3600
 DAILY_LATE_DELAY_S = (360, 600)  # after the relaxation: counted late
 DAILY_SAVED_DELAY_S = (150, 280)  # warned, and away before the relaxation ends
+OVERSPEED_FROM_S = 40
+OVERSPEED_TO_S = 85
+OVERSPEED_KMH = 62.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +82,21 @@ def daily_delay_s(trip_id: str, late_share: float, saved_share: float) -> int:
     return low + int(spread * (high - low))
 
 
-def _on_route(route: Route, outbound: bool, elapsed_s: float) -> tuple[float, float, float, float]:
+def overspeed_leg(trip_id: str, share: float, legs: int) -> int | None:
+    """The leg of a trip on which the bus goes over the speed limit, or None.
+
+    Chosen from the trip id alone, like the daily delays. The episode starts
+    40 seconds into that leg and lasts 45 seconds, so no stop interrupts it.
+    """
+    draw = zlib.crc32(b"speed:" + trip_id.encode("ascii")) / 2**32
+    if draw >= share or legs < 1:
+        return None
+    return min(legs - 1, int(draw / share * legs))
+
+
+def _on_route(
+    route: Route, outbound: bool, elapsed_s: float, fast_leg: int | None = None
+) -> tuple[float, float, float, float]:
     """Position, speed and heading `elapsed_s` seconds after the start of a trip."""
     stops: tuple[Stop, ...] = route.stops if outbound else route.stops[::-1]
     legs = route.leg_seconds() if outbound else route.leg_seconds()[::-1]
@@ -89,7 +106,8 @@ def _on_route(route: Route, outbound: bool, elapsed_s: float) -> tuple[float, fl
         if remaining < leg_s:
             lat, lon = interpolate(here.lat, here.lon, there.lat, there.lon, remaining / leg_s)
             heading = bearing_deg(here.lat, here.lon, there.lat, there.lon)
-            return lat, lon, route.cruise_kmh, heading
+            fast = index == fast_leg and OVERSPEED_FROM_S <= remaining < OVERSPEED_TO_S
+            return lat, lon, OVERSPEED_KMH if fast else route.cruise_kmh, heading
         remaining -= leg_s
         if index < len(legs) - 1:
             if remaining < route.dwell_s:
@@ -271,8 +289,11 @@ class Simulator:
                 upcoming = item
                 break
             if ts_ms < item.end_ms:
+                fast_leg = overspeed_leg(
+                    item.trip.trip_id, self.scenario.overspeed_share, len(route.stops) - 1
+                )
                 lat, lon, speed, heading = _on_route(
-                    route, item.trip.outbound, (ts_ms - item.start_ms) / 1000
+                    route, item.trip.outbound, (ts_ms - item.start_ms) / 1000, fast_leg
                 )
                 return BusState(lat, lon, speed, heading, ignition=True)
             parked = item.trip.destination

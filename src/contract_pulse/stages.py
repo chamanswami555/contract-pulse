@@ -6,8 +6,9 @@ The same handlers run on the platform (one block each) and in the tests.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from contract_pulse.config import Settings, Topics
 from contract_pulse.contract import Contract
@@ -17,6 +18,7 @@ from contract_pulse.events import (
     Event,
     KpiState,
     LedgerEntry,
+    MoneySummary,
     Position,
     TripEvent,
     from_json,
@@ -66,6 +68,14 @@ class PlanFeeder:
                 self._loaded.add(index)
 
 
+def overspeed_settings(contract: Contract) -> dict[str, Any]:
+    """The speed limit of the contract, in the names the trip matcher takes."""
+    rule = contract.overspeed
+    if rule is None:
+        return {}
+    return {"overspeed_kmh": rule.limit_kmh, "overspeed_min_s": rule.min_seconds}
+
+
 def gate_stage(scenario: Scenario, topics: Topics) -> Stage:
     gate = Gate(scenario)
 
@@ -81,7 +91,11 @@ def gate_stage(scenario: Scenario, topics: Topics) -> Stage:
 def trips_stage(contract: Contract, scenario: Scenario, topics: Topics, *, lanes: int = 1) -> Stage:
     rule = contract.start_punctuality
     matcher = TripMatcher(
-        [], relaxation_s=rule.relaxation_s, warn_after_s=rule.warn_after_s, lanes=lanes
+        [],
+        relaxation_s=rule.relaxation_s,
+        warn_after_s=rule.warn_after_s,
+        lanes=lanes,
+        **overspeed_settings(contract),
     )
     feeder = PlanFeeder(scenario, matcher)
 
@@ -103,7 +117,7 @@ def engine_stage(
     scenario: Scenario,
     topics: Topics,
     *,
-    restore_from: list[KpiState] | None = None,
+    restore_from: Sequence[Event] | None = None,
 ) -> Stage:
     """`restore_from`: money states read back from the output topic at the start.
 
@@ -123,6 +137,9 @@ def engine_stage(
             if isinstance(written, KpiState):
                 key = f"{written.depot_id}:{written.month}:{written.kpi_id}"
                 out.append(Message(topics.money_state, key, written.to_json()))
+            elif isinstance(written, MoneySummary):
+                key = f"{written.depot_id}:{written.month}:summary"
+                out.append(Message(topics.money_state, key, written.to_json()))
             elif isinstance(written, LedgerEntry):
                 out.append(Message(topics.money_ledger, written.depot_id, written.to_json()))
             elif isinstance(written, Alert):
@@ -138,7 +155,7 @@ def build_stage(
     scenario: Scenario,
     *,
     input_partitions: int = 1,
-    restore_from: list[KpiState] | None = None,
+    restore_from: Sequence[Event] | None = None,
 ) -> Stage:
     if settings.role == "gate":
         return gate_stage(scenario, settings.topics)

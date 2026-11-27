@@ -44,7 +44,10 @@ def position(bus: str, at_s: float, where: tuple[float, float], speed: float) ->
 
 
 def matcher(plan: list[Trip], *, lateness_s: int = 30) -> TripMatcher:
-    return TripMatcher(plan, relaxation_s=300, warn_after_s=120, allowed_lateness_s=lateness_s)
+    m = TripMatcher(plan, relaxation_s=300, warn_after_s=120, allowed_lateness_s=lateness_s)
+    # The stream began two minutes before the first trip: another bus was already sending.
+    m.on_position(position("B0", -120, AT_STOP, 0))
+    return m
 
 
 def feed(m: TripMatcher, positions: list[Position]) -> list[TripEvent]:
@@ -139,7 +142,11 @@ def test_a_bus_must_be_seen_at_the_stop_before_it_can_leave_it() -> None:
 
 def test_a_trip_planned_before_the_stream_began_gets_no_result() -> None:
     """The stream starts 10 minutes after trip 1 was due: nobody saw that start."""
-    m = matcher([trip(1, "B1", START), trip(2, "B1", START + 3_600_000)])
+    m = TripMatcher(
+        [trip(1, "B1", START), trip(2, "B1", START + 3_600_000)],
+        relaxation_s=300,
+        warn_after_s=120,
+    )
     waiting = [position("B1", s, AT_STOP, 0) for s in range(600, 1200, 10)]
     assert feed(m, waiting) == []
     # The next trip of the same bus is watched as usual.
@@ -193,3 +200,22 @@ def test_with_two_partitions_a_bus_that_stays_is_still_counted_late() -> None:
             ("T2", "start_result", False),
         ]
     )
+
+
+def test_a_bus_first_seen_after_the_planned_start_gets_no_result() -> None:
+    """Another bus opened the stream earlier, but this bus's first packet shows it
+    already moving: its start was not watched, so it is not counted late."""
+    m = TripMatcher(
+        [trip(1, "B1", START), trip(2, "B1", START + 3_600_000)],
+        relaxation_s=300,
+        warn_after_s=120,
+    )
+    m.on_position(position("B0", -120, AT_STOP, 0))
+    moving = [position("B1", s, AWAY, 22) for s in range(7, 400, 10)]
+    assert feed(m, moving) == []
+
+
+def test_a_bus_seen_at_the_stop_just_before_the_start_is_judged() -> None:
+    m = TripMatcher([trip(1, "B1", START)], relaxation_s=300, warn_after_s=120)
+    events = feed(m, [position("B1", -10, AT_STOP, 0), position("B1", 7, AWAY, 22)])
+    assert kinds(events) == [("T1", "start_result", True)]

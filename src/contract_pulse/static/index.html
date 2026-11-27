@@ -27,13 +27,26 @@
 
   <section class="summary" aria-labelledby="money-title">
     <div class="money">
-      <h1 id="money-title">Damages if the month closed now</h1>
+      <h1 id="money-title">Contract money at risk if the month closed now</h1>
       <p class="money__figure num" id="money-figure" aria-live="off">
         <span class="skeleton skeleton--figure" aria-hidden="true"></span>
         <span class="visually-hidden">Waiting for the first figures</span>
       </p>
       <p class="money__line" id="money-line">Waiting for the first trip results of the day.</p>
       <p class="money__rule" id="money-rule"></p>
+      <table class="rules" id="rules" hidden>
+        <caption class="visually-hidden">The money by contract rule</caption>
+        <thead>
+          <tr>
+            <th scope="col">Rule</th>
+            <th scope="col">Clause</th>
+            <th scope="col">Now</th>
+            <th scope="col">Contract asks</th>
+            <th scope="col" class="num">Money</th>
+          </tr>
+        </thead>
+        <tbody id="rules-body"></tbody>
+      </table>
 
     <dl class="stats" id="stats">
       <div><dt>The next late start costs</dt><dd class="num" id="stat-next">&hellip;</dd></div>

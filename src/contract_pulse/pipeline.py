@@ -18,6 +18,7 @@ from contract_pulse.events import (
     Event,
     KpiState,
     LedgerEntry,
+    MoneySummary,
     Position,
     Rejected,
     TripEvent,
@@ -25,7 +26,7 @@ from contract_pulse.events import (
 from contract_pulse.gate import Gate
 from contract_pulse.scenario import Scenario
 from contract_pulse.simulator import Simulator
-from contract_pulse.stages import PlanFeeder
+from contract_pulse.stages import PlanFeeder, overspeed_settings
 from contract_pulse.trips import TripMatcher
 
 
@@ -37,6 +38,7 @@ class RunResult:
     kpi_states: list[KpiState] = field(default_factory=list)
     ledger: list[LedgerEntry] = field(default_factory=list)
     alerts: list[Alert] = field(default_factory=list)
+    summaries: list[MoneySummary] = field(default_factory=list)
 
 
 class LocalPipeline:
@@ -45,7 +47,10 @@ class LocalPipeline:
         self.simulator = Simulator(scenario)
         self.gate = Gate(scenario)
         self.matcher = TripMatcher(
-            [], relaxation_s=rule.relaxation_s, warn_after_s=rule.warn_after_s
+            [],
+            relaxation_s=rule.relaxation_s,
+            warn_after_s=rule.warn_after_s,
+            **overspeed_settings(contract),
         )
         self.feeder = PlanFeeder(scenario, self.matcher)
         self.engine = Engine(contract, scenario)
@@ -71,6 +76,8 @@ class LocalPipeline:
                     self.result.ledger.append(out)
                 elif isinstance(out, Alert):
                     self.result.alerts.append(out)
+                elif isinstance(out, MoneySummary):
+                    self.result.summaries.append(out)
         return checked, facts, written
 
     def feed(self, raw: str) -> list[Event]:

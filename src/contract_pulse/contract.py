@@ -45,6 +45,18 @@ class PunctualityRule:
 
 
 @dataclass(frozen=True, slots=True)
+class InfractionRule:
+    """A fixed amount for each event, for example for overspeeding."""
+
+    infraction_id: str
+    clause: str
+    title: str
+    amount_paise: int
+    limit_kmh: float
+    min_seconds: int
+
+
+@dataclass(frozen=True, slots=True)
 class Contract:
     contract_id: str
     title: str
@@ -53,6 +65,8 @@ class Contract:
     kpi_damages_cap_pct: Decimal
     incentives_cap_pct: Decimal
     start_punctuality: PunctualityRule
+    infractions_cap_pct: Decimal = Decimal(5)
+    overspeed: InfractionRule | None = None
 
 
 def _need(table: dict[str, Any], key: str, kind: type | tuple[type, ...], where: str) -> Any:
@@ -76,6 +90,27 @@ def _positive_int(table: dict[str, Any], key: str, where: str) -> int:
     if value <= 0:
         raise ContractError(f"{where}: '{key}' must be more than 0")
     return value
+
+
+def _overspeed(infractions: object) -> InfractionRule | None:
+    if not isinstance(infractions, list):
+        raise ContractError("contract: 'infractions' must be a list")
+    for table in infractions:
+        if not isinstance(table, dict) or table.get("id") != "overspeed":
+            continue
+        where = "infraction overspeed"
+        limit = float(_need(table, "limit_kmh", (int, float), where))
+        if not 5.0 <= limit <= 150.0:
+            raise ContractError(f"{where}: 'limit_kmh' must be between 5 and 150")
+        return InfractionRule(
+            infraction_id="overspeed",
+            clause=_need(table, "clause", str, where),
+            title=_need(table, "title", str, where),
+            amount_paise=_positive_int(table, "amount_paise", where),
+            limit_kmh=limit,
+            min_seconds=_positive_int(table, "min_seconds", where),
+        )
+    return None
 
 
 def parse_contract(data: dict[str, Any]) -> Contract:
@@ -120,6 +155,8 @@ def parse_contract(data: dict[str, Any]) -> Contract:
             incentive_pct_of_fees_per_pct=_pct(sp, "incentive_pct_of_fees_per_pct", where),
             step_mode=step_mode,
         ),
+        infractions_cap_pct=_pct(caps_table, "infractions_pct", "caps"),
+        overspeed=_overspeed(data.get("infractions", [])),
     )
 
 

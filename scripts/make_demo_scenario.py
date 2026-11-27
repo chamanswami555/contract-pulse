@@ -34,6 +34,8 @@ GATE_BLOCK_TO = "06:40"
 # Later days: about one start in ten is late, so the depot stays close to the line.
 DAILY_LATE_SHARE = 0.105
 DAILY_SAVED_SHARE = 0.04
+# Every day, the first included: a bus goes over the speed limit on this share of the trips.
+OVERSPEED_SHARE = 0.02
 LATE_DELAY_S = 420  # 7 minutes: after the relaxation of 5 minutes
 SAVED_DELAY_S = 200  # warned at 2 minutes, leaves before the relaxation ends
 
@@ -88,6 +90,7 @@ def body(month: tuple[int, int, int], faults: list[tuple[str, int]]) -> str:
         "[daily_faults]",
         f"late_share = {DAILY_LATE_SHARE}",
         f"saved_share = {DAILY_SAVED_SHARE}",
+        f"overspeed_share = {OVERSPEED_SHARE}",
     ]
     for number in range(ROUTES):
         lines += [
