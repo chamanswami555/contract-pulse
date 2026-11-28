@@ -27,6 +27,8 @@ DAY_MS = 86_400_000
 MAX_LEDGER = 40
 MAX_HISTORY = 1500
 HISTORY_BUCKET_MS = 60_000
+# A warning leaves the list this long after its deadline, also when no result came for it.
+WARNING_GRACE_MS = 120_000
 
 
 def _order(state: KpiState) -> tuple[str, int]:
@@ -193,9 +195,23 @@ class Board:
             self._open_warnings.pop(alert.trip_id, None)
             self._bus_flag[alert.bus_id] = "late"
 
+    def _drop_old_warnings(self) -> None:
+        """A warning is about the minutes before a deadline. Long after it, it is not news.
+
+        Normally the result of the trip closes the warning. This is for the
+        case that no result reaches the board.
+        """
+        for trip_id, alert in list(self._open_warnings.items()):
+            deadline_ms = alert.deadline_ms if alert.deadline_ms is not None else alert.ts_ms
+            if deadline_ms + WARNING_GRACE_MS < self._sim_time_ms:
+                del self._open_warnings[trip_id]
+                if self._bus_flag.get(alert.bus_id) == "at_risk":
+                    del self._bus_flag[alert.bus_id]
+
     def snapshot(self) -> dict[str, Any]:
         """Everything the screen shows, as plain JSON data."""
         with self._lock:
+            self._drop_old_warnings()
             return {
                 "version": self._version,
                 "sim_time_ms": self._sim_time_ms,

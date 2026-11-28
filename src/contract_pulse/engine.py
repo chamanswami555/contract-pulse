@@ -255,6 +255,11 @@ class Engine:
         if not self._is_new(event.event_id, source):
             return []
         if event.kind == AT_RISK:
+            # A trip matcher that reads its topic again can write a warning that it
+            # did not write the first time. If the trip is settled, the warning is old.
+            settled = (f"{event.trip_id}:{RESULT}", f"{event.trip_id}:{UNKNOWN}")
+            if any(event_id in self._seen for event_id in settled):
+                return []
             return [self._at_risk_alert(event)]
         if event.kind == RESULT and event.on_time is not None:
             return self._on_result(event, event.on_time)

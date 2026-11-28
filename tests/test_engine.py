@@ -221,3 +221,26 @@ def test_ledger_entries_add_up_to_the_damages(contract: Contract, scenario: Scen
                 last_damages = out.damages_paise
     assert last_damages > 0
     assert total == last_damages - opening_damages(contract, scenario)
+
+
+def test_a_warning_for_a_trip_that_is_settled_is_not_sent(
+    contract: Contract, scenario: Scenario
+) -> None:
+    """A trip matcher that reads its topic again can write a warning it did not write before."""
+    start = scenario.day_start_ms() + 6 * 3_600_000
+
+    def fact(trip: str, kind: str, on_time: bool | None) -> TripEvent:
+        return TripEvent(
+            event_id=f"{trip}:{kind}", kind=kind, trip_id=trip, bus_id="EB-001", route_id="R1",
+            depot_id="D1", scheduled_start_ms=start, deadline_ms=start + 300_000,
+            ts_ms=start + 124_000, on_time=on_time, delay_s=None, evidence="x",
+        )  # fmt: skip
+
+    engine = Engine(contract, scenario)
+    assert engine.on_trip_event(fact("T1", "start_result", True)) != []
+    assert engine.on_trip_event(fact("T1", "start_at_risk", None)) == []
+    assert engine.on_trip_event(fact("T2", "start_unknown", None)) != []
+    assert engine.on_trip_event(fact("T2", "start_at_risk", None)) == []
+    # A trip with no result yet still gets its warning.
+    (alert,) = engine.on_trip_event(fact("T3", "start_at_risk", None))
+    assert isinstance(alert, Alert) and alert.severity == "warning"

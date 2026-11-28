@@ -14,6 +14,8 @@ from starlette.testclient import TestClient
 from contract_pulse.board import Board
 from contract_pulse.contract import Contract
 from contract_pulse.dashboard import feed_board
+from contract_pulse.engine import Engine
+from contract_pulse.events import Position, TripEvent
 from contract_pulse.gate import Gate
 from contract_pulse.pipeline import LocalPipeline
 from contract_pulse.runner import run_simulator
@@ -118,6 +120,38 @@ def test_a_warning_stays_open_until_its_trip_is_settled(
     shot = board.snapshot()
     assert len(shot["open_warnings"]) == 2
     assert {w["severity"] for w in shot["open_warnings"]} == {"warning"}
+
+
+def test_a_warning_with_no_result_leaves_the_list_two_minutes_after_its_deadline(
+    contract: Contract, scenario: Scenario
+) -> None:
+    board = Board(scenario.utc_offset_minutes)
+    engine = Engine(contract, scenario)
+    start = scenario.day_start_ms() + 6 * HOUR_MS
+    bus = scenario.buses[0]
+    at_risk = TripEvent(
+        event_id="T1:start_at_risk", kind="start_at_risk", trip_id="T1", bus_id=bus.bus_id,
+        route_id="R1", depot_id="D1", scheduled_start_ms=start, deadline_ms=start + 300_000,
+        ts_ms=start + 120_000, on_time=None, delay_s=None, evidence="not_departed",
+    )  # fmt: skip
+    for out in engine.on_trip_event(at_risk):
+        board.apply(out)
+
+    def seen_at(ms: int) -> Position:
+        return Position(
+            event_id=f"p:{ms}", bus_id=bus.bus_id, imei=bus.imei, ts_ms=ms, lat=12.95, lon=77.6,
+            speed_kmh=0.0, heading_deg=0.0, ignition=True, fix=True, live=True, seq=0,
+        )  # fmt: skip
+
+    board.apply(seen_at(start + 300_000 + 120_000))  # two minutes after the deadline
+    shot = board.snapshot()
+    assert [w["trip_id"] for w in shot["open_warnings"]] == ["T1"]
+    assert shot["buses"][0][4] == "at_risk"
+    board.apply(seen_at(start + 300_000 + 121_000))  # one second more
+    shot = board.snapshot()
+    assert shot["open_warnings"] == []
+    assert shot["buses"][0][4] == "parked"
+    assert shot["today"]["warnings"] == 1  # it stays in the count of the day
 
 
 class ListSource:
