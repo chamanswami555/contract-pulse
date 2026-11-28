@@ -26,6 +26,10 @@ Words used on this page:
 
 ![The pipeline: bus simulator, gate, trip matcher, contract engine and dashboard, joined by Kafka topics](architecture.png)
 
+One late bus, block by block:
+
+![The demo flow: bus simulator, gate, trip matcher, contract engine and dashboard, each with what it does to the packet of bus EB-048, and the three possible outcomes three minutes later](flow-demo.png)
+
 The same flow as a text diagram:
 
 ```mermaid

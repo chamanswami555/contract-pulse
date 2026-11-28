@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 800" width="1600" height="800" role="img" aria-labelledby="t d">
+  <title id="t">Contract Pulse at a glance</title>
+  <desc id="d">Three stages from left to right. On the bus: 100 buses, each with a telematics unit that sends bus id, place, speed and time every 10 seconds over the mobile network. On Condense: five blocks of our own code joined by Kafka topics (input connector, gate, trip matcher, contract engine, dashboard); the depot gives a timetable and a contract file. In the depot: a live screen that shows a bus that has not left, the time to the deadline and the money, for the control room and the contract team.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#17191c"/>
+    </marker>
+    <symbol id="bus" viewBox="0 0 84 56" overflow="visible">
+      <path d="M35 13 Q42 6 49 13" fill="none" stroke="#006fff" stroke-width="2" stroke-linecap="round"/>
+      <path d="M31 9 Q42 -2 53 9" fill="none" stroke="#006fff" stroke-width="2" stroke-linecap="round"/>
+      <rect x="37" y="15" width="10" height="6" rx="1.5" fill="#006fff"/>
+      <rect x="2" y="20" width="80" height="28" rx="6" fill="#05142e"/>
+      <rect x="8" y="25" width="12" height="10" rx="2" fill="#cfe0ff"/>
+      <rect x="24" y="25" width="12" height="10" rx="2" fill="#cfe0ff"/>
+      <rect x="40" y="25" width="12" height="10" rx="2" fill="#cfe0ff"/>
+      <rect x="56" y="25" width="12" height="10" rx="2" fill="#cfe0ff"/>
+      <rect x="72" y="25" width="7" height="14" rx="2" fill="#cfe0ff"/>
+      <circle cx="20" cy="48" r="6.5" fill="#17191c"/>
+      <circle cx="20" cy="48" r="2.5" fill="#f8f9f9"/>
+      <circle cx="64" cy="48" r="6.5" fill="#17191c"/>
+      <circle cx="64" cy="48" r="2.5" fill="#f8f9f9"/>
+    </symbol>
+    <symbol id="person" viewBox="0 0 32 40" overflow="visible">
+      <circle cx="16" cy="10" r="9" fill="#05142e"/>
+      <path d="M1 40 a15 16 0 0 1 30 0 z" fill="#05142e"/>
+    </symbol>
+    <style>
+      text { font-family: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #17191c; }
+      .title { font-size: 34px; font-weight: 700; letter-spacing: -0.5px; }
+      .sub { font-size: 18px; fill: #666a70; }
+      .num { font-size: 22px; font-weight: 700; fill: #006fff; }
+      .stage { font-size: 22px; font-weight: 700; }
+      .cap { font-size: 15px; fill: #4d5156; }
+      .box { fill: #ffffff; stroke: #dddedf; stroke-width: 1.5; }
+      .name { font-size: 18px; font-weight: 700; }
+      .small { font-size: 13.5px; fill: #666a70; }
+      .text { font-size: 14px; fill: #4d5156; }
+      .strong { font-size: 15px; font-weight: 700; }
+      .eg { fill: #f8f9f9; stroke: #dddedf; stroke-width: 1; }
+      .mono { font-size: 13.5px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #05142e; }
+      .platform { fill: #eef4ff; stroke: #006fff; stroke-width: 1.5; }
+      .pipe { fill: #c5dbff; }
+      .chip { fill: #ffffff; stroke: #006fff; stroke-width: 1.5; }
+      .chip-name { font-size: 16px; font-weight: 700; text-anchor: middle; }
+      .chip-job { font-size: 12.5px; fill: #4d5156; text-anchor: middle; }
+      .doc { fill: #ffffff; stroke: #006fff; stroke-width: 1.5; stroke-dasharray: 6 4; }
+      .doc-name { font-size: 14.5px; font-weight: 700; text-anchor: middle; }
+      .doc-what { font-size: 12.5px; fill: #4d5156; text-anchor: middle; }
+      .flow { stroke: #17191c; stroke-width: 2; fill: none; }
+      .label { font-size: 12.5px; fill: #666a70; text-anchor: middle; }
+      .screen { fill: #05142e; }
+      .on-dark-small { font-size: 13.5px; fill: #9fb4d8; }
+      .on-dark { font-size: 19px; font-weight: 700; fill: #ffffff; }
+      .on-dark-big { font-size: 46px; font-weight: 700; fill: #ffffff; letter-spacing: -1px; }
+      .on-dark-money { font-size: 18px; font-weight: 700; fill: #7fb7ff; }
+      .foot { font-size: 14px; fill: #666a70; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="800" fill="#f8f9f9"/>
+  <text class="title" x="40" y="72">Contract Pulse at a glance</text>
+  <text class="sub" x="40" y="106">A bus sends its position. About one second later the depot sees what it means in contract money.</text>
+
+  <!-- stage 1: on the bus -->
+  <text class="num" x="40" y="166">1</text>
+  <text class="stage" x="62" y="166">On the bus</text>
+  <text class="cap" x="40" y="192">A tracking device says where the bus is.</text>
+
+  <use href="#bus" x="44" y="214" width="84" height="56"/>
+  <use href="#bus" x="146" y="214" width="84" height="56"/>
+  <use href="#bus" x="248" y="214" width="84" height="56"/>
+  <use href="#bus" x="44" y="278" width="84" height="56"/>
+  <use href="#bus" x="146" y="278" width="84" height="56"/>
+  <use href="#bus" x="248" y="278" width="84" height="56"/>
+  <text class="small" x="40" y="356">100 buses, one device on each</text>
+
+  <rect class="box" x="40" y="372" width="300" height="176" rx="8"/>
+  <line x1="92" y1="392" x2="92" y2="380" stroke="#05142e" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="92" cy="378" r="3" fill="#006fff"/>
+  <rect x="60" y="392" width="42" height="28" rx="5" fill="#05142e"/>
+  <circle cx="71" cy="406" r="3" fill="#00cc77"/>
+  <text class="name" x="116" y="403">Telematics unit (TCU)</text>
+  <text class="small" x="116" y="423">AIS 140 tracking device</text>
+  <text class="text" x="60" y="456">GPS for the place, a SIM for the network.</text>
+  <text class="text" x="60" y="478">Every 10 seconds it sends one packet:</text>
+  <rect class="eg" x="60" y="492" width="260" height="36" rx="6"/>
+  <text class="mono" x="74" y="515">bus id, place, speed, time</text>
+
+
+  <!-- stage 2: on Condense -->
+  <text class="num" x="440" y="166">2</text>
+  <text class="stage" x="462" y="166">On Condense</text>
+  <text class="cap" x="440" y="192">Our pipeline turns positions into contract money.</text>
+
+  <rect class="platform" x="440" y="214" width="740" height="426" rx="12"/>
+  <path class="flow" d="M340 458 H454" marker-end="url(#arrow)"/>
+  <text class="label" x="390" y="446">mobile network</text>
+
+  <text class="strong" x="456" y="298">The depot gives two files.</text>
+  <text class="text" x="456" y="320">Another contract is another file,</text>
+  <text class="text" x="456" y="340">not new code.</text>
+
+  <rect class="doc" x="748" y="268" width="124" height="68" rx="6"/>
+  <text class="doc-name" x="810" y="297">Timetable</text>
+  <text class="doc-what" x="810" y="318">routes, start times</text>
+  <path class="flow" d="M810 336 V394" marker-end="url(#arrow)"/>
+
+  <rect class="doc" x="894" y="268" width="124" height="68" rx="6"/>
+  <text class="doc-name" x="956" y="297">Contract file</text>
+  <text class="doc-what" x="956" y="318">rules and money</text>
+  <path class="flow" d="M956 336 V394" marker-end="url(#arrow)"/>
+
+  <rect class="pipe" x="456" y="443" width="708" height="30" rx="15"/>
+  <text class="small" x="456" y="386">Kafka topics carry the messages</text>
+
+  <rect class="chip" x="456" y="398" width="124" height="120" rx="8"/>
+  <text class="chip-name" x="518" y="430">Input</text>
+  <text class="chip-name" x="518" y="450">connector</text>
+  <text class="chip-job" x="518" y="480">brings the</text>
+  <text class="chip-job" x="518" y="497">packets in</text>
+
+  <rect class="chip" x="602" y="398" width="124" height="120" rx="8"/>
+  <text class="chip-name" x="664" y="440">Gate</text>
+  <text class="chip-job" x="664" y="480">checks every</text>
+  <text class="chip-job" x="664" y="497">packet</text>
+
+  <rect class="chip" x="748" y="398" width="124" height="120" rx="8"/>
+  <text class="chip-name" x="810" y="430">Trip</text>
+  <text class="chip-name" x="810" y="450">matcher</text>
+  <text class="chip-job" x="810" y="480">sees the bus that</text>
+  <text class="chip-job" x="810" y="497">has not left</text>
+
+  <rect class="chip" x="894" y="398" width="124" height="120" rx="8"/>
+  <text class="chip-name" x="956" y="430">Contract</text>
+  <text class="chip-name" x="956" y="450">engine</text>
+  <text class="chip-job" x="956" y="480">puts a price</text>
+  <text class="chip-job" x="956" y="497">on it</text>
+
+  <rect class="chip" x="1040" y="398" width="124" height="120" rx="8"/>
+  <text class="chip-name" x="1102" y="440">Dashboard</text>
+  <text class="chip-job" x="1102" y="480">serves the</text>
+  <text class="chip-job" x="1102" y="497">live screen</text>
+
+  <path class="flow" d="M580 458 H600" marker-end="url(#arrow)"/>
+  <path class="flow" d="M726 458 H746" marker-end="url(#arrow)"/>
+  <path class="flow" d="M872 458 H892" marker-end="url(#arrow)"/>
+  <path class="flow" d="M1018 458 H1038" marker-end="url(#arrow)"/>
+
+  <text class="strong" x="456" y="566">Five blocks of our own Python code, joined only by Kafka topics.</text>
+  <text class="text" x="456" y="590">One container image. No database. Each block does one job and can start again alone.</text>
+  <text class="small" x="456" y="616">A late bus needs proof in the data. A silent device is never called a late bus.</text>
+
+  <path class="flow" d="M1180 458 H1248" marker-end="url(#arrow)"/>
+  <text class="label" x="1214" y="446">HTTPS</text>
+
+  <!-- stage 3: in the depot -->
+  <text class="num" x="1250" y="166">3</text>
+  <text class="stage" x="1272" y="166">In the depot</text>
+  <text class="cap" x="1250" y="192">People see the money in time to act.</text>
+
+  <rect class="screen" x="1250" y="262" width="310" height="222" rx="12"/>
+  <rect x="1385" y="484" width="40" height="16" fill="#05142e"/>
+  <rect x="1350" y="500" width="110" height="7" rx="3.5" fill="#05142e"/>
+  <text class="on-dark-small" x="1274" y="298">Live screen</text>
+  <text class="on-dark" x="1274" y="338">Bus EB-048 has not left</text>
+  <text class="on-dark-big" x="1274" y="400">3:00</text>
+  <text class="on-dark-small" x="1384" y="400">to the deadline</text>
+  <text class="on-dark-money" x="1274" y="448">Rs 5,400 if it is late</text>
+
+  <use href="#person" x="1252" y="538" width="32" height="40"/>
+  <text class="strong" x="1298" y="556">Control room</text>
+  <text class="text" x="1298" y="576">gets the bus out in time</text>
+
+  <use href="#person" x="1252" y="598" width="32" height="40"/>
+  <text class="strong" x="1298" y="616">Contract team</text>
+  <text class="text" x="1298" y="636">sees the clause behind every rupee</text>
+
+  <!-- foot -->
+  <line x1="40" y1="690" x2="1560" y2="690" stroke="#dddedf" stroke-width="1.5"/>
+  <text class="foot" x="40" y="726">In the demo the buses are simulated: the input connector is our bus simulator. In a real depot it reads the real units, and every block after it stays the same.</text>
+  <text class="foot" x="40" y="750">All data in the demo is synthetic. The rules are from a public bus tender.</text>
+</svg>
