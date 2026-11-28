@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img" aria-labelledby="t d">
+  <title id="t">Contract Pulse: the pipeline on Condense</title>
+  <desc id="d">Five blocks joined by Kafka topics: bus simulator, gate, trip matcher, contract engine and dashboard. The dashboard serves the screen and can send a fault for the demo back to the simulator.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#17191c"/>
+    </marker>
+    <marker id="arrow-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#666a70"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#7861ff"/>
+    </marker>
+    <style>
+      text { font-family: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #17191c; }
+      .title { font-size: 34px; font-weight: 700; letter-spacing: -0.5px; }
+      .sub { font-size: 18px; fill: #666a70; }
+      .box { fill: #ffffff; stroke: #dddedf; stroke-width: 1.5; }
+      .name { font-size: 19px; font-weight: 700; }
+      .kind { font-size: 13px; font-weight: 600; fill: #006fff; }
+      .what { font-size: 13px; fill: #4d5156; }
+      .topic { font-size: 14px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #05142e; }
+      .note { font-size: 13px; fill: #666a70; }
+      .flow { stroke: #17191c; stroke-width: 2; fill: none; }
+      .side { stroke: #666a70; stroke-width: 1.5; fill: none; }
+      .back { stroke: #7861ff; stroke-width: 2; fill: none; stroke-dasharray: 7 5; }
+      .store { fill: #f8f9f9; stroke: #dddedf; stroke-width: 1.5; }
+      .card { fill: #05142e; }
+      .card-head { font-size: 19px; font-weight: 700; fill: #ffffff; }
+      .card-text { font-size: 14.5px; fill: #c9d3e6; }
+      .foot { font-size: 14px; fill: #666a70; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="900" fill="#f8f9f9"/>
+
+  <text class="title" x="60" y="82">Contract Pulse: the pipeline on Condense</text>
+  <text class="sub" x="60" y="116">Live contract money at risk for a bus depot, from the vehicle data stream. Five blocks, eight Kafka topics, no database.</text>
+
+  <!-- side path: what the dashboard also reads -->
+  <path class="side" d="M475 230 V186 H1450 V228" marker-end="url(#arrow-grey)"/>
+  <path class="side" d="M800 230 V186"/>
+  <text class="note" x="962" y="174" text-anchor="middle">the dashboard also reads telemetry_clean and trip_events, for the map and the list of starts</text>
+
+  <!-- the five blocks -->
+  <g>
+    <rect class="box" x="60" y="230" width="180" height="150" rx="8"/>
+    <text class="name" x="78" y="264">Bus simulator</text>
+    <text class="kind" x="78" y="286">Input Connector</text>
+    <text class="what" x="78" y="316">100 synthetic buses on</text>
+    <text class="what" x="78" y="334">a timetable. Faults only</text>
+    <text class="what" x="78" y="352">change what a bus does.</text>
+  </g>
+  <g>
+    <rect class="box" x="385" y="230" width="180" height="150" rx="8"/>
+    <text class="name" x="403" y="264">Gate</text>
+    <text class="kind" x="403" y="286">Transform</text>
+    <text class="what" x="403" y="316">Checks every packet:</text>
+    <text class="what" x="403" y="334">frame, checksum, range,</text>
+    <text class="what" x="403" y="352">known device, no repeat.</text>
+  </g>
+  <g>
+    <rect class="box" x="710" y="230" width="180" height="150" rx="8"/>
+    <text class="name" x="728" y="264">Trip matcher</text>
+    <text class="kind" x="728" y="286">Transform</text>
+    <text class="what" x="728" y="316">Positions become facts:</text>
+    <text class="what" x="728" y="334">started, at risk, arrived,</text>
+    <text class="what" x="728" y="352">too fast, data that came.</text>
+  </g>
+  <g>
+    <rect class="box" x="1035" y="230" width="180" height="150" rx="8"/>
+    <text class="name" x="1053" y="264">Contract engine</text>
+    <text class="kind" x="1053" y="286">Transform</text>
+    <text class="what" x="1053" y="316">Applies the contract file.</text>
+    <text class="what" x="1053" y="334">Every rupee has a clause</text>
+    <text class="what" x="1053" y="352">and a cause.</text>
+  </g>
+  <g>
+    <rect class="box" x="1360" y="230" width="180" height="150" rx="8"/>
+    <text class="name" x="1378" y="264">Dashboard</text>
+    <text class="kind" x="1378" y="286">Output Connector</text>
+    <text class="what" x="1378" y="316">Folds the topics into one</text>
+    <text class="what" x="1378" y="334">picture and serves the</text>
+    <text class="what" x="1378" y="352">screen.</text>
+  </g>
+
+  <!-- main flow -->
+  <path class="flow" d="M240 305 H383" marker-end="url(#arrow)"/>
+  <text class="topic" x="312" y="293" text-anchor="middle">telemetry_raw</text>
+  <path class="flow" d="M565 305 H708" marker-end="url(#arrow)"/>
+  <text class="topic" x="637" y="293" text-anchor="middle">telemetry_clean</text>
+  <path class="flow" d="M890 305 H1033" marker-end="url(#arrow)"/>
+  <text class="topic" x="962" y="293" text-anchor="middle">trip_events</text>
+  <path class="flow" d="M1215 305 H1358" marker-end="url(#arrow)"/>
+  <text class="topic" x="1287" y="257" text-anchor="middle">money_state</text>
+  <text class="topic" x="1287" y="275" text-anchor="middle">money_ledger</text>
+  <text class="topic" x="1287" y="293" text-anchor="middle">alerts</text>
+
+  <!-- rejected packets -->
+  <path class="side" d="M475 380 V438" marker-end="url(#arrow-grey)"/>
+  <rect class="store" x="375" y="440" width="200" height="62" rx="8"/>
+  <text class="topic" x="475" y="466" text-anchor="middle">telemetry_rejected</text>
+  <text class="note" x="475" y="488" text-anchor="middle">bad packets, with a reason</text>
+
+  <!-- the engine reads its own output at a start -->
+  <path class="side" d="M1165 380 C1165 432 1085 432 1085 384" stroke-dasharray="5 4" marker-end="url(#arrow-grey)"/>
+  <text class="note" x="1125" y="456" text-anchor="middle">at a start the engine reads its</text>
+  <text class="note" x="1125" y="474" text-anchor="middle">counts back from money_state</text>
+
+  <!-- the screen -->
+  <path class="flow" d="M1485 380 V438" marker-end="url(#arrow)"/>
+  <rect class="store" x="1400" y="440" width="140" height="62" rx="8"/>
+  <text class="name" x="1470" y="466" text-anchor="middle" font-size="16">Screen</text>
+  <text class="note" x="1470" y="488" text-anchor="middle">a public HTTPS link</text>
+
+  <!-- control: faults for the demo -->
+  <path class="back" d="M1385 380 V560 H150 V384" marker-end="url(#arrow-purple)"/>
+  <text class="topic" x="767" y="548" text-anchor="middle">control</text>
+  <text class="note" x="767" y="582" text-anchor="middle">a fault for the demo, put in from the screen. The route needs a token. The pipeline is not told: it finds the fault from the positions.</text>
+
+  <!-- three ideas -->
+  <g>
+    <rect class="card" x="60" y="630" width="470" height="170" rx="10"/>
+    <text class="card-head" x="84" y="670">Event time, lanes, a watermark</text>
+    <text class="card-text" x="84" y="704">Decisions use the time inside the packets, not the</text>
+    <text class="card-text" x="84" y="726">clock of the machine. A result waits until every</text>
+    <text class="card-text" x="84" y="748">partition has passed the deadline. The same stream</text>
+    <text class="card-text" x="84" y="770">gives the same answers at any speed.</text>
+  </g>
+  <g>
+    <rect class="card" x="565" y="630" width="470" height="170" rx="10"/>
+    <text class="card-head" x="589" y="670">No data is not a late bus</text>
+    <text class="card-text" x="589" y="704">A late result needs unbroken data. If a device was</text>
+    <text class="card-text" x="589" y="726">silent at the moment that matters, the trip gets no</text>
+    <text class="card-text" x="589" y="748">result. Silence is charged by its own rule, data</text>
+    <text class="card-text" x="589" y="770">availability, and only there.</text>
+  </g>
+  <g>
+    <rect class="card" x="1070" y="630" width="470" height="170" rx="10"/>
+    <text class="card-head" x="1094" y="670">The contract is data</text>
+    <text class="card-text" x="1094" y="704">Four rules of a public bus tender in one file, with</text>
+    <text class="card-text" x="1094" y="726">their clause numbers. Money is whole paise, never</text>
+    <text class="card-text" x="1094" y="748">a float. The counts of the month travel inside the</text>
+    <text class="card-text" x="1094" y="770">money messages, so a restart counts no trip twice.</text>
+  </g>
+
+  <text class="foot" x="60" y="850">Kafka on the event cluster: 8 topics, 2 partitions each, 30 minutes of retention. One container image; the role of a block is a variable. All data is synthetic.</text>
+</svg>

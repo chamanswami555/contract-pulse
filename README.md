@@ -81,6 +81,8 @@ flowchart LR
 
 All five blocks are one container image. The variable `CP_ROLE` chooses the role.
 
+The full description is in [`docs/architecture.md`](docs/architecture.md).
+
 ### Design points
 
 - **Event time.** Decisions use the time inside the packets, not the clock of
