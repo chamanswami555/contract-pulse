@@ -40,12 +40,12 @@ def position(bus: str, at_s: int, where: tuple[float, float], speed: float) -> P
     )  # fmt: skip
 
 
-def matcher(plan: list[Trip], *, pct: float | None = 10.0) -> TripMatcher:
+def matcher(plan: list[Trip], *, pct: float | None = 10.0, lateness_s: int = 0) -> TripMatcher:
     m = TripMatcher(
         plan,
         relaxation_s=300,
         warn_after_s=120,
-        allowed_lateness_s=0,
+        allowed_lateness_s=lateness_s,
         arrival_relaxation_pct=pct,
         arrival_relaxation_max_s=900,
     )
@@ -80,17 +80,28 @@ def test_a_bus_at_the_last_stop_at_the_end_of_the_relaxation_is_on_time() -> Non
     assert found[0].event_id == "T1:arrival_result"
 
 
-def test_one_second_after_the_relaxation_is_late() -> None:
-    m = matcher([trip()])
+def test_a_bus_on_the_road_after_the_deadline_that_then_arrives_is_late() -> None:
+    m = matcher([trip()], lateness_s=30)  # results wait 30 seconds for late packets
     found = arrivals(
         m,
         [
             *leaves_on_time(),
             *on_the_road(DEADLINE_S - 30),
-            position("B1", DEADLINE_S + 1, AT_LAST, 0),
+            position("B1", DEADLINE_S + 1, ON_ROAD, 22),
+            position("B1", DEADLINE_S + 11, AT_LAST, 0),
         ],
     )
     assert [(e.on_time, e.evidence) for e in found] == [(False, "arrived")]
+
+
+def test_an_arrival_between_two_packets_around_the_deadline_gets_no_result() -> None:
+    """On the road 5 seconds before the deadline, at the stop 5 seconds after it."""
+    m = matcher([trip()])
+    seen = [*leaves_on_time(), *on_the_road(DEADLINE_S - 30)]
+    seen.append(position("B1", DEADLINE_S - 5, ON_ROAD, 22))
+    assert arrivals(m, [*seen, position("B1", DEADLINE_S + 5, AT_LAST, 0)]) == []
+    # The clock passes the deadline. The arrival stays without a result.
+    assert arrivals(m, [position("B0", DEADLINE_S + 120, AT_ORIGIN, 0)]) == []
 
 
 def test_a_bus_still_on_the_road_after_the_deadline_is_late_once() -> None:

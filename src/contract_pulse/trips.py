@@ -171,7 +171,7 @@ class TripMatcher:
                 gaps.append((before_ms, position.ts_ms))
             self._first_ts_by_bus.setdefault(position.bus_id, position.ts_ms)
             self._last_ts_by_bus[position.bus_id] = position.ts_ms
-            arrival = self._check_arrival(position)
+            arrival = self._check_arrival(position, before_ms)
             if arrival is not None:
                 events.append(arrival)
             departure = self._check_departure(position)
@@ -210,7 +210,26 @@ class TripMatcher:
         self._next_by_bus[bus_id] = index
         return queue[index] if index < len(queue) else None
 
+    def _give_up_old_trip(self, position: Position) -> None:
+        """Go on to the next trip when the watch of that trip has begun.
+
+        The matcher waits to see a bus leave for a trip, also after the
+        trip has its result. If nobody sees it leave (a silent device, a
+        trip that was not run), the bus must not stay on that trip: every
+        later trip of the bus would look late.
+        """
+        queue = self._queue_by_bus.get(position.bus_id, [])
+        while True:
+            state = self._current(position.bus_id)
+            index = self._next_by_bus.get(position.bus_id, 0)
+            if state is None or not state.result_sent or index + 1 >= len(queue):
+                return
+            if position.ts_ms < self._watch_from_ms(queue[index + 1].trip):
+                return
+            state.departed = True
+
     def _check_departure(self, position: Position) -> TripEvent | None:
+        self._give_up_old_trip(position)
         state = self._current(position.bus_id)
         if state is None:
             return None
@@ -236,24 +255,31 @@ class TripMatcher:
                 return None  # the start was set aside, so there is nothing to follow up
             return self._event(DEPARTED_LATE, trip, position.ts_ms, None, delay_s, "departed")
         on_time = delay_ms <= self._relaxation_ms
-        if not on_time and not self._start_was_seen(state, position.ts_ms):
-            return self._no_result(state, position.ts_ms)  # it left during a silence
+        if not on_time and not self._at_stop_after_deadline(state):
+            # It left between its last packet at the stop and this one, and the
+            # deadline is in between: nobody can say on which side it left.
+            return self._no_result(state, position.ts_ms)
         state.result_sent = state.judged = True
         return self._event(RESULT, trip, position.ts_ms, on_time, delay_s, "departed")
 
+    def _at_stop_after_deadline(self, state: _TripState) -> bool:
+        """The direct proof of a late start: the bus was at its first stop after the deadline."""
+        deadline_ms = state.trip.scheduled_start_ms + self._relaxation_ms
+        return state.at_stop_ms is not None and state.at_stop_ms > deadline_ms
+
     def _start_was_seen(self, state: _TripState, until_ms: int) -> bool:
-        """Is the data good enough to say that the bus had not left at the deadline?
+        """When the clock passes the deadline: can we say that the bus had not left?
 
         Yes, if the bus was seen at its first stop after the deadline. Yes
         also, if it was heard without a silence from its last moment at the
-        stop (or from the start of the watch) until `until_ms`.
+        stop (or from the start of the watch) until `until_ms`: then the
+        matcher would have seen it leave.
         """
         trip = state.trip
-        if state.at_stop_ms is not None:
-            if state.at_stop_ms > trip.scheduled_start_ms + self._relaxation_ms:
-                return True
-            return not self._silent_in(trip.bus_id, state.at_stop_ms, until_ms)
-        return not self._silent_in(trip.bus_id, self._watch_from_ms(trip), until_ms)
+        if self._at_stop_after_deadline(state):
+            return True
+        from_ms = state.at_stop_ms if state.at_stop_ms is not None else self._watch_from_ms(trip)
+        return not self._silent_in(trip.bus_id, from_ms, until_ms)
 
     def _no_result(self, state: _TripState, ts_ms: int) -> TripEvent | None:
         """Set a start aside that nobody saw, and go on with the next trip of the bus.
@@ -288,12 +314,14 @@ class TripMatcher:
         )
         return trip.scheduled_end_ms + relaxation_ms
 
-    def _check_arrival(self, position: Position) -> TripEvent | None:
+    def _check_arrival(self, position: Position, before_ms: int | None) -> TripEvent | None:
         """The bus reaches the last stop of the trip it left for.
 
         An arrival before the deadline is on time, whatever came before.
-        An arrival after it is late only if the bus was heard all the way:
-        after a silence nobody knows when it arrived.
+        An arrival after it is late only with direct proof: the packet before
+        this one (`before_ms`) was also after the deadline, and the bus was
+        not at the stop then. If the deadline is between the two packets,
+        nobody can say on which side the bus arrived, and there is no result.
         """
         trip = self._enroute.get(position.bus_id)
         if trip is None or self._arrival_pct is None:
@@ -307,9 +335,7 @@ class TripMatcher:
         state.arrival_sent = True
         deadline_ms = self._arrival_deadline_ms(trip)
         on_time = position.ts_ms <= deadline_ms
-        if not on_time and self._silent_in(
-            trip.bus_id, self._on_trip_from_ms(state), position.ts_ms
-        ):
+        if not on_time and (before_ms is None or before_ms <= deadline_ms):
             return None
         return self._arrival_event(trip, position.ts_ms, on_time, "arrived")
 
