@@ -175,13 +175,58 @@ def test_the_clock_waits_for_every_partition_of_the_input() -> None:
     ahead.extend(m.on_position(position("B2", 15, AWAY, 22), lane=0))
     for second in range(30, 1200, 10):
         ahead.extend(m.on_position(position("B2", second, AWAY, 22), lane=0))
-    # Only B2's own start is known so far; nothing is said about B1.
-    assert kinds(ahead) == [("T2", "start_result", True)]
+    # Nothing is said yet: the positions wait for the other partition.
+    assert ahead == []
 
     behind: list[TripEvent] = []
     behind.extend(m.on_position(position("B1", -30, AT_STOP, 0), lane=1))
     behind.extend(m.on_position(position("B1", 20, AWAY, 22), lane=1))
-    assert kinds(behind) == [("T1", "start_result", True)]
+    # Now both partitions have reached 0:20, and the facts come in time order.
+    assert kinds(behind) == [("T2", "start_result", True), ("T1", "start_result", True)]
+
+
+def two_lane_run(order: str) -> list[TripEvent]:
+    """Four buses in two partitions, read in one of three ways.
+
+    B1 and B4 are in different partitions and leave at the same second. B2 never
+    leaves. B3 leaves at 2:04, after its warning.
+    """
+    m = TripMatcher(
+        [trip(1, "B1", START), trip(2, "B2", START), trip(3, "B3", START), trip(4, "B4", START)],
+        relaxation_s=300,
+        warn_after_s=120,
+        lanes=2,
+    )
+    lane_of = {"B1": 0, "B2": 1, "B3": 1, "B4": 1}
+    packets = []
+    for second in range(-30, 500, 10):
+        packets.append(position("B4", second, AT_STOP if second < 10 else AWAY, 22))
+        packets.append(position("B1", second, AT_STOP if second < 10 else AWAY, 22))
+        packets.append(position("B2", second + 1, AT_STOP, 0))  # it never leaves
+        packets.append(position("B3", second + 4, AT_STOP if second < 120 else AWAY, 22))
+    if order == "lane 0 first":
+        packets.sort(key=lambda p: lane_of[p.bus_id])
+    elif order == "lane 1 first":
+        packets.sort(key=lambda p: -lane_of[p.bus_id])
+    events: list[TripEvent] = []
+    for packet in packets:
+        events.extend(m.on_position(packet, lane=lane_of[packet.bus_id]))
+    return events
+
+
+def test_the_facts_do_not_depend_on_how_the_partitions_were_mixed() -> None:
+    mixed = two_lane_run("mixed")
+    assert ("T2", "start_result", False) in kinds(mixed)
+    # The same second in two partitions: the order is by bus, not by which came first.
+    assert kinds(mixed)[:2] == [("T1", "start_result", True), ("T4", "start_result", True)]
+    assert ("T3", "start_result", True) in kinds(mixed)
+    assert ("T3", "start_at_risk", None) in kinds(mixed)  # warned at 2:00, left at 2:04
+    # One partition read to its end before the other: the same facts, in the same order,
+    # up to the moment that both partitions have reached.
+    for order in ("lane 0 first", "lane 1 first"):
+        other = two_lane_run(order)
+        assert other == mixed[: len(other)]
+        assert len(other) >= len(mixed) - 2
 
 
 def test_with_two_partitions_a_bus_that_stays_is_still_counted_late() -> None:

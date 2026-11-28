@@ -7,7 +7,8 @@ each time a bus on a trip stays above the speed limit.
 
 Time here is event time: the time inside the packets, not the clock of the
 machine. The matcher keeps a watermark, "the stream has reached this moment",
-which is the newest packet time seen minus an allowed lateness. A decision
+which is the newest packet time that every partition has reached, minus an
+allowed lateness. A decision
 that needs silence ("the bus has still not left") is taken when the watermark
 passes the deadline. So the same stream gives the same answers at any speed,
 live or replayed.
@@ -94,6 +95,9 @@ class TripMatcher:
         # One lane for each partition of the input topic, with the newest time seen in it.
         self._lanes = max(1, lanes)
         self._lane_newest: dict[int, int] = {}
+        # Positions that wait for the slower lanes: (time, bus, order of coming, position).
+        self._waiting: list[tuple[int, str, int, Position]] = []
+        self._arrivals = 0
         self._newest_ms = 0
         self._warn_timers: list[tuple[int, str]] = []
         self._close_timers: list[tuple[int, str]] = []
@@ -133,11 +137,28 @@ class TripMatcher:
     def on_position(self, position: Position, lane: int = 0) -> list[TripEvent]:
         """Take one position. Returns the trip facts it settles, oldest first.
 
-        `lane` is the partition the position was read from. The stream has
-        "reached" a moment only when every lane has reached it: while a
-        reader catches up, one partition can be read far ahead of another,
-        and a bus in the slower one must not be counted late for that.
+        `lane` is the partition the position was read from. While a reader
+        catches up, one partition can be read far ahead of another. So a
+        position waits until every lane has reached its time, and the
+        positions are then used in time order. Two readings of the same
+        topic give the same facts in the same order, however the partitions
+        were mixed: a block that starts again writes what it wrote before.
+        (This holds when each partition is in time order. A packet that
+        comes late inside its own partition is used when it comes.)
         """
+        self._lane_newest[lane] = max(self._lane_newest.get(lane, 0), position.ts_ms)
+        self._arrivals += 1
+        heapq.heappush(self._waiting, (position.ts_ms, position.bus_id, self._arrivals, position))
+        if len(self._lane_newest) < self._lanes:
+            return []
+        reached_ms = min(self._lane_newest.values())
+        events: list[TripEvent] = []
+        while self._waiting and self._waiting[0][0] <= reached_ms:
+            events.extend(self._take(heapq.heappop(self._waiting)[3]))
+        return events
+
+    def _take(self, position: Position) -> list[TripEvent]:
+        """Use one position, at its place in time."""
         events: list[TripEvent] = []
         if self._stream_start_ms is None:
             self._begin(position.ts_ms)
@@ -159,11 +180,8 @@ class TripMatcher:
             speeding = self._check_overspeed(position)
             if speeding is not None:
                 events.append(speeding)
-        self._lane_newest[lane] = max(self._lane_newest.get(lane, 0), position.ts_ms)
-        if len(self._lane_newest) >= self._lanes:
-            reached_ms = min(self._lane_newest.values())
-            self._newest_ms = max(self._newest_ms, reached_ms)
-            self._watermark_ms = max(self._watermark_ms, reached_ms - self._lateness_ms)
+        self._newest_ms = max(self._newest_ms, position.ts_ms)
+        self._watermark_ms = max(self._watermark_ms, self._newest_ms - self._lateness_ms)
         events.extend(self._fire_timers())
         return events
 
