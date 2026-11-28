@@ -46,7 +46,7 @@ image; the variable `CP_ROLE` chooses the role.
 |---|---|---|---|---|
 | Bus simulator | `control` | `telemetry_raw` | the timetable of the fleet and the faults put in by hand | goes on at the right simulated time (see section 6) |
 | Gate | `telemetry_raw` | `telemetry_clean`, `telemetry_rejected` | the last 512 packet ids of each device | goes on at its saved position in the topic |
-| Trip matcher | `telemetry_clean` | `trip_events` | for each bus: its next planned trip, its last packet time, its last silences | goes on at its saved position; trips in progress get no result |
+| Trip matcher | `telemetry_clean` | `trip_events` | for each bus: its next planned trip, its last packet time, its last silences | reads its input topic again and builds its memory again |
 | Contract engine | `trip_events`, and `money_state` at a start | `money_state`, `money_ledger`, `alerts` | the counts of the month for each rule | reads its counts back from `money_state` |
 | Dashboard | the five output topics | `control` | one picture of the depot | builds the picture again from the topics |
 
@@ -151,9 +151,12 @@ read again from the start. Each block has an answer:
   since the run began (`CP_SIM_EPOCH`), the speed, and the timetable. A
   simulator that starts again goes on at the right simulated time. It does
   not begin the first day again.
-- **Trip matcher and gate.** They go on at their saved positions. The matcher
-  starts with an empty memory, so the trips that were in progress get no
-  result. That is the rule "no data is not a late bus" again.
+- **Trip matcher.** It saves no position. At a start it reads its input
+  topic again from the first message that is kept, and builds its memory
+  again. On the way it writes the same facts a second time, with the same
+  ids. The engine drops them: it keeps the ids of the facts it has counted,
+  also over its own restart.
+- **Gate.** It goes on at its saved position in the topic.
 - **Dashboard.** It keeps nothing. It builds the picture from the topics.
 
 A restart of all five blocks at once is rehearsed in the test suite
@@ -214,6 +217,7 @@ later block skips a message that is not of the kind it expects.
   implementation.
 - Data availability is measured on location packets only.
 - A packet that arrives after a result is final gives no correction.
-- After a restart of the trip matcher, the trips in progress get no result.
+- If the trip matcher starts again after its input has left the topic, the
+  trips that were in progress get no result.
 - At the start of a month the percentages move a lot, because few trips are
   counted yet.

@@ -240,7 +240,10 @@ class Engine:
         if source is not None:
             partition, offset = source
             if offset <= self._restored.get(partition, -1):
-                return False  # counted before the restart
+                # Counted before the restart. Keep the id: the trip matcher reads its
+                # topic again at each start and writes the same facts a second time.
+                self._seen.add(event_id)
+                return False
             self._offsets[partition] = max(self._offsets.get(partition, -1), offset)
         if event_id in self._seen:
             return False

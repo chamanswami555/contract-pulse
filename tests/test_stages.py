@@ -184,8 +184,14 @@ def test_a_restart_of_every_block_counts_no_trip_twice(
 
     after = facts_of(stopped_at, stopped_at + HOUR_MS, len(before))
     restarted = engine_stage(contract, scenario, topics, restore_from=money_states)
-    assert [out for fact in before[-50:] for out in restarted.handle(fact)] == []  # sent again
+    # The engine reads its input topic from the start: all of it is counted already.
+    assert [out for fact in before for out in restarted.handle(fact)] == []
     written = [out for fact in after for out in restarted.handle(fact)]
+    # Later the trip matcher starts again too. It reads its topic again and writes the
+    # same facts a second time, at new places in the topic. They change nothing.
+    last = len(before) + len(after)
+    rewritten = [replace(fact, offset=last + n) for n, fact in enumerate(before + after)]
+    assert [out for fact in rewritten for out in restarted.handle(fact)] == []
 
     judged = start_results(before) + start_results(after)
     assert len(judged) == len(set(judged)) and start_results(after)
