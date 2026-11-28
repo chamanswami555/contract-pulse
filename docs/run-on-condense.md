@@ -9,7 +9,7 @@ The five blocks on the pipeline canvas of Condense, all running (screenshot
 of 28 November 2026). The blocks have no lines between them on the canvas:
 they are joined by their Kafka topics.
 
-<img src="pipeline.png" alt="The Condense pipeline canvas with five running blocks: cp-gate, cp-trip-matcher and cp-contract-engine (Transform, from the application cp-stage), cp-dashboard (Output) and cp-bus-simulator (Input)" width="420">
+<img src="pipeline.png" alt="The Condense pipeline canvas with five running blocks: cp-gate, cp-trip-matcher and cp-contract-engine (Transform, from the application cp-stage), cp-dashboard (Output) and cp-bus-simulator (Input)" width="300">
 
 The three published applications behind them, all on version 0.4.0:
 
