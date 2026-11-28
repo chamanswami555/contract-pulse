@@ -16,6 +16,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import FrameType
+from typing import Any
 
 from contract_pulse.config import (
     STAGE_ROLES,
@@ -32,6 +33,15 @@ from contract_pulse.engine import rupees
 from contract_pulse.events import Event, KpiState, MoneySummary, from_json
 from contract_pulse.pipeline import LocalPipeline
 from contract_pulse.scenario import Scenario, ScenarioError, load_scenario
+
+
+def simulator_clock(settings: Settings, scenario: Scenario) -> dict[str, Any]:
+    """The clock of the simulator role, in the names `run_simulator` takes."""
+    return {
+        "start_ms": _clock_ms(scenario, settings.sim_start),
+        "speed": settings.sim_speed,
+        "epoch_s": settings.sim_epoch_s,
+    }
 
 
 def _clock_ms(scenario: Scenario, text: str) -> int:
@@ -169,8 +179,7 @@ def run_block(_args: argparse.Namespace) -> int:
             sink,
             settings.topics.raw,
             stop,
-            start_ms=_clock_ms(scenario, settings.sim_start),
-            speed=settings.sim_speed,
+            **simulator_clock(settings, scenario),
             # Only commands that come from now on: an old command must not act again.
             control=(
                 KafkaSource(

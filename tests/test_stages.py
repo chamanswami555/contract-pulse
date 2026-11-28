@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import replace
 
 import pytest
 
 from contract_pulse.config import ROLES, ConfigError, load_settings, required_topics
 from contract_pulse.contract import Contract
-from contract_pulse.events import KpiState, from_json
+from contract_pulse.events import KpiState, TripEvent, from_json
 from contract_pulse.pipeline import LocalPipeline
 from contract_pulse.scenario import Scenario
-from contract_pulse.simulator import Simulator
+from contract_pulse.simulator import Simulator, sim_time_after
 from contract_pulse.stages import Message, Stage, engine_stage, gate_stage, trips_stage
 
 HOUR_MS = 3_600_000
@@ -145,3 +146,54 @@ def test_each_role_names_the_topics_it_cannot_work_without() -> None:
         assert needed and set(needed) <= set(topics.all())
         # The pipeline runs without the control topic; only demo faults need it.
         assert topics.control not in needed
+
+
+def test_a_restart_of_every_block_counts_no_trip_twice(
+    contract: Contract, scenario: Scenario
+) -> None:
+    """Rehearsal of an update on the platform: all five blocks stop and start again.
+
+    The generator goes on at the simulated time that its clock would show,
+    the gate and the trip matcher start empty, and the engine reads its
+    counts back from its own output topic.
+    """
+    topics = load_settings(ENV).topics
+    start = scenario.service_window_ms(0)[0]  # the first moment of the day's service
+    speed = 10.0
+    ran_for_s = 65 * 60 / speed  # the first run lasted 65 simulated minutes
+
+    def facts_of(from_ms: int, to_ms: int, first_offset: int) -> list[Message]:
+        upstream = [gate_stage(scenario, topics), trips_stage(contract, scenario, topics)]
+        raw = [
+            Message(topics.raw, imei, line)
+            for _, imei, line in Simulator(scenario).packets(from_ms, to_ms)
+        ]
+        facts = run_through_topics(upstream, raw)[topics.trip_events]
+        return [replace(fact, partition=0, offset=first_offset + n) for n, fact in enumerate(facts)]
+
+    def start_results(facts: list[Message]) -> list[str]:
+        events = [from_json(fact.value) for fact in facts]
+        return [e.event_id for e in events if isinstance(e, TripEvent) and e.kind == "start_result"]
+
+    stopped_at = sim_time_after(Simulator(scenario), start, speed, ran_for_s)
+    assert stopped_at == start + 65 * 60_000
+    before = facts_of(start, stopped_at, 0)
+    engine = engine_stage(contract, scenario, topics)
+    saved = [out for fact in before for out in engine.handle(fact)]
+    money_states = [from_json(m.value) for m in saved if m.topic == topics.money_state]
+
+    after = facts_of(stopped_at, stopped_at + HOUR_MS, len(before))
+    restarted = engine_stage(contract, scenario, topics, restore_from=money_states)
+    assert [out for fact in before[-50:] for out in restarted.handle(fact)] == []  # sent again
+    written = [out for fact in after for out in restarted.handle(fact)]
+
+    judged = start_results(before) + start_results(after)
+    assert len(judged) == len(set(judged)) and start_results(after)
+    states = [from_json(m.value) for m in written if m.topic == topics.money_state]
+    final = [s for s in states if isinstance(s, KpiState) and s.kpi_id == "start_punctuality"][-1]
+    assert final.trips_due == scenario.month.opening_trips_due + len(judged)
+
+    # Without the clock that goes on, the generator begins the day again,
+    # and the same trips come a second time.
+    again = facts_of(start, start + HOUR_MS, len(before))
+    assert set(start_results(again)) & set(start_results(before))

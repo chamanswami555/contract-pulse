@@ -117,16 +117,32 @@ def run_simulator(
     report_every_s: float = 10.0,
     now: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    epoch_s: float | None = None,
+    wall: Callable[[], float] = time.time,
 ) -> int:
     """Write the packets of the synthetic fleet as the simulated clock moves.
 
     The simulated clock starts at `start_ms` and runs `speed` times faster
-    than the real one. Returns the number of packets written.
+    than the real one. `epoch_s` is the real time (seconds since 1970, UTC)
+    at which the run began: with it, a generator that starts again goes on
+    at the right simulated time and does not begin the first day again.
+    Without it the run begins now. The start log line carries the epoch, to
+    be put into the settings of the block. Returns the number of packets
+    written.
     """
-    clock = SimClock(simulator, start_ms, speed, now)
+    if epoch_s is None:
+        epoch_s = wall()
+    clock = SimClock(simulator, start_ms, speed, now, ran_for_s=wall() - epoch_s)
     written = 0
     next_report = now() + report_every_s
-    log("simulator_started", topic=topic, speed=speed, buses=len(simulator.scenario.buses))
+    log(
+        "simulator_started",
+        topic=topic,
+        speed=speed,
+        buses=len(simulator.scenario.buses),
+        epoch=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch_s)),
+        sim_time_ms=clock.sent_until_ms,
+    )
     try:
         while not should_stop():
             command_time_ms = clock.sent_until_ms

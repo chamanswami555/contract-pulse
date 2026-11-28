@@ -35,6 +35,13 @@
     "about_variable": "Simulator: times faster than real time"
   },
   {
+    "env_name": "CP_SIM_EPOCH",
+    "variable_type": "String",
+    "mandatory": false,
+    "default_value": "",
+    "about_variable": "Simulator: UTC start of the run, to resume"
+  },
+  {
     "env_name": "CP_HTTP_PORT",
     "variable_type": "Integer",
     "mandatory": false,

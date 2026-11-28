@@ -146,6 +146,7 @@ before you start it.
 | `CP_PREFIX` | Workspace prefix. Every topic and group starts with it and an underscore. A block refuses to start with a topic outside the prefix. |
 | `CP_RUN` | Name of a demo run. A new value gives a fresh set of topics. |
 | `CP_SIM_START`, `CP_SIM_SPEED` | Simulator: local start time of the simulated day, and how many times faster than real time it runs. |
+| `CP_SIM_EPOCH` | Simulator: the real UTC time at which the run began, for example `2026-11-28T03:30:00Z`. With it, a simulator that starts again goes on at the right simulated time. Empty: the run begins when the block starts, and the start log line prints the value to keep. |
 | `CP_HTTP_PORT` | Dashboard: the port of the screen. |
 | `CP_CONTROL_TOKEN` | Dashboard: 16 characters or more to allow demo faults. Empty: the fault route is closed. |
 | `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD` | Broker sign-in. A block refuses to start with a missing or placeholder password. |

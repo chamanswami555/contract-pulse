@@ -8,7 +8,13 @@ from contract_pulse.engine import Engine
 from contract_pulse.events import Alert, KpiState, TripEvent
 from contract_pulse.pipeline import LocalPipeline
 from contract_pulse.scenario import DAY_MS, Scenario, build_plan
-from contract_pulse.simulator import SimClock, Simulator, daily_delay_s
+from contract_pulse.simulator import (
+    SimClock,
+    Simulator,
+    daily_delay_s,
+    real_seconds_until,
+    sim_time_after,
+)
 
 HOUR_MS = 3_600_000
 MINUTE_MS = 60_000
@@ -215,3 +221,33 @@ def test_the_board_starts_a_new_day_and_ignores_a_late_message_of_the_old_one(
     straggler = result_event(4, day0 + 4 * MINUTE_MS, on_time=False)
     board.apply(straggler)
     assert board.snapshot()["starts"]["late"] == 1
+
+
+def test_the_time_of_a_long_run_is_found_without_running_it(scenario: Scenario) -> None:
+    simulator = Simulator(scenario)
+    opens, closes = scenario.service_window_ms(0)
+    service_ms = closes - opens
+    speed = 60.0
+    # Two whole days of service and ten minutes of the third, in real seconds.
+    real_s = (2 * service_ms + 10 * MINUTE_MS) / (speed * 1000)
+    reached = sim_time_after(simulator, opens, speed, real_s)
+    assert reached == scenario.service_window_ms(2)[0] + 10 * MINUTE_MS
+    assert real_seconds_until(simulator, opens, speed, reached) == real_s
+    # Before the run began, and at its first moment, the clock is at the start.
+    assert sim_time_after(simulator, opens, speed, -5.0) == opens
+    assert sim_time_after(simulator, opens, speed, 0.0) == opens
+    # A start time in the night is the next morning, as for the running clock.
+    assert sim_time_after(simulator, closes + HOUR_MS, speed, 60.0) == (
+        scenario.service_window_ms(1)[0] + HOUR_MS
+    )
+
+
+def test_a_clock_that_starts_again_is_where_the_first_clock_would_be(scenario: Scenario) -> None:
+    simulator = Simulator(scenario)
+    start = scenario.day_start_ms() + 6 * HOUR_MS
+    real = {"now": 0.0}
+    first = SimClock(simulator, start, 10.0, now=lambda: real["now"])
+    real["now"] = 3_000.0  # 50 real minutes at speed 10: 500 simulated minutes
+    _from, first_now = first.span()
+    again = SimClock(simulator, start, 10.0, now=lambda: 77.0, ran_for_s=3_000.0)
+    assert again.sent_until_ms == first_now == start + 500 * MINUTE_MS

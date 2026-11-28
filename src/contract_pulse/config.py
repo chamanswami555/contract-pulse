@@ -14,7 +14,9 @@ so an old run can never mix into a new one.
 
 from __future__ import annotations
 
+import calendar
 import re
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -69,6 +71,7 @@ class Settings:
     scenario_path: str
     sim_start: str
     sim_speed: float
+    sim_epoch_s: float | None  # real start of the run
     http_port: int
     control_token: str = field(repr=False)
 
@@ -140,6 +143,13 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     sim_start = env.get("CP_SIM_START", "05:55")
     if not _CLOCK.match(sim_start):
         raise ConfigError("CP_SIM_START is not HH:MM")
+    sim_epoch_s: float | None = None
+    epoch_text = env.get("CP_SIM_EPOCH", "").strip()
+    if epoch_text:
+        try:
+            sim_epoch_s = float(calendar.timegm(time.strptime(epoch_text, "%Y-%m-%dT%H:%M:%SZ")))
+        except ValueError:
+            raise ConfigError("CP_SIM_EPOCH is not a UTC time like 2026-11-28T03:30:00Z") from None
     try:
         port = int(env.get("CP_HTTP_PORT", "8080"))
     except ValueError:
@@ -161,6 +171,7 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         scenario_path=env.get("CP_SCENARIO", "scenarios/demo-depot.toml"),
         sim_start=sim_start,
         sim_speed=speed,
+        sim_epoch_s=sim_epoch_s,
         http_port=port,
         control_token=token,
     )

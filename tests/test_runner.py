@@ -168,3 +168,56 @@ def test_kafka_settings_for_the_client_and_a_hidden_password() -> None:
 def test_a_missing_or_placeholder_kafka_setting_stops_the_start(change: dict[str, str]) -> None:
     with pytest.raises(ConfigError):
         load_kafka_settings({**KAFKA_ENV, **change})
+
+
+def test_a_simulator_that_starts_again_goes_on_at_the_right_simulated_time(
+    scenario: Scenario,
+) -> None:
+    """The run began 100 real seconds ago. At speed 30 that is 50 simulated minutes."""
+    journal: list[str] = []
+    sink = ListSink(journal)
+    real = {"now": 500.0}
+    ticks = {"left": 2}
+    logged: list[dict[str, object]] = []
+
+    def sleep(_seconds: float) -> None:
+        real["now"] += 1.0
+        ticks["left"] -= 1
+
+    start_ms = scenario.day_start_ms() + 6 * 3_600_000
+    run_simulator(
+        Simulator(scenario),
+        sink,
+        "raw",
+        lambda: ticks["left"] <= 0,
+        start_ms=start_ms,
+        speed=30.0,
+        log=lambda event, **fields: logged.append({"event": event, **fields}),
+        now=lambda: real["now"],
+        sleep=sleep,
+        epoch_s=1_795_824_000.0,
+        wall=lambda: 1_795_824_100.0,
+    )
+    resumed_ms = start_ms + 100 * 30 * 1000
+    expected = list(Simulator(scenario).packets(resumed_ms, resumed_ms + 30_000))
+    assert expected and [m.value for m in sink.sent] == [line for _, _, line in expected]
+    started = logged[0]
+    assert started["event"] == "simulator_started"
+    assert started["epoch"] == "2026-11-28T00:00:00Z"  # the epoch it was given, to keep
+    assert started["sim_time_ms"] == resumed_ms
+
+
+def test_a_first_start_logs_the_epoch_to_keep(scenario: Scenario) -> None:
+    logged: list[dict[str, object]] = []
+    run_simulator(
+        Simulator(scenario),
+        ListSink([]),
+        "raw",
+        lambda: True,
+        start_ms=scenario.day_start_ms() + 6 * 3_600_000,
+        speed=10.0,
+        log=lambda event, **fields: logged.append({"event": event, **fields}),
+        wall=lambda: 1_795_824_100.0,
+    )
+    assert logged[0]["epoch"] == "2026-11-28T00:01:40Z"
+    assert logged[0]["sim_time_ms"] == scenario.day_start_ms() + 6 * 3_600_000

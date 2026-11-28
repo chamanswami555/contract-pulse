@@ -153,8 +153,47 @@ def _on_route(
     return last.lat, last.lon, 0.0, 0.0
 
 
+def sim_time_after(simulator: Simulator, start_ms: int, speed: float, real_s: float) -> int:
+    """The simulated time after `real_s` real seconds of a run that began at `start_ms`.
+
+    The clock spends no time on the night, so a day costs its service
+    hours divided by the speed. This is a pure function of its inputs: a
+    generator that starts again can find the moment where it must go on.
+    """
+    scenario = simulator.scenario
+    position_ms = simulator.skip_night(start_ms)
+    left_ms = int(max(0.0, real_s) * speed * 1000)
+    while True:
+        day = max(0, scenario.day_index(position_ms))
+        closes_ms = scenario.service_window_ms(day)[1]
+        if position_ms + left_ms <= closes_ms:
+            return position_ms + left_ms
+        left_ms -= closes_ms - position_ms
+        position_ms = scenario.service_window_ms(day + 1)[0]
+
+
+def real_seconds_until(simulator: Simulator, start_ms: int, speed: float, sim_ms: int) -> float:
+    """How long a run that began at `start_ms` takes to reach `sim_ms`: the inverse."""
+    scenario = simulator.scenario
+    position_ms = simulator.skip_night(start_ms)
+    target_ms = max(position_ms, simulator.skip_night(sim_ms))
+    spent_ms = 0
+    while True:
+        day = max(0, scenario.day_index(position_ms))
+        closes_ms = scenario.service_window_ms(day)[1]
+        if target_ms <= closes_ms:
+            return (spent_ms + target_ms - position_ms) / (speed * 1000)
+        spent_ms += closes_ms - position_ms
+        position_ms = scenario.service_window_ms(day + 1)[0]
+
+
 class SimClock:
-    """The simulated clock: `speed` times real time, with no time spent on the night."""
+    """The simulated clock: `speed` times real time, with no time spent on the night.
+
+    `ran_for_s` is how long the run has been going on already. With 0 the
+    clock starts at `start_ms`. After a restart of the generator it is the
+    real time since the first start, and the clock goes on from there.
+    """
 
     def __init__(
         self,
@@ -162,12 +201,14 @@ class SimClock:
         start_ms: int,
         speed: float,
         now: Callable[[], float] = time.monotonic,
+        *,
+        ran_for_s: float = 0.0,
     ) -> None:
         self._simulator = simulator
         self._speed = speed
         self._now = now
         self._base_real = now()
-        self._base_sim_ms = simulator.skip_night(start_ms)
+        self._base_sim_ms = sim_time_after(simulator, start_ms, speed, ran_for_s)
         self.sent_until_ms = self._base_sim_ms
 
     def span(self) -> tuple[int, int]:
