@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from contract_pulse.contract import Contract
 from contract_pulse.engine import Engine, punctuality_money
 from contract_pulse.events import Alert, LedgerEntry, MoneySummary, Position, TripEvent
@@ -116,15 +118,38 @@ def test_an_overspeed_event_costs_the_amount_in_the_contract_file(
         opening.opening_trips_due, opening.opening_trips_on_time,
     ).damages_paise  # fmt: skip
     assert summary.total_paise == punctuality + 300_000
-    assert [item["id"] for item in summary.items] == ["start_punctuality", "overspeed"]
-    assert summary.items[1]["money_paise"] == 300_000
+    assert [item["id"] for item in summary.items] == [
+        "start_punctuality",
+        "arrival_punctuality",
+        "overspeed",
+    ]
+    assert summary.items[-1]["money_paise"] == 300_000
     assert summary.counters == {"overspeed": 1}
 
 
-def test_infraction_charges_stop_at_five_percent_of_the_fees(
+def test_overspeeding_is_in_a_category_without_a_cap(
     contract: Contract, scenario: Scenario
 ) -> None:
+    assert contract.overspeed is not None and contract.overspeed.capped is False
     engine = Engine(contract, scenario)
+    out: list = []  # type: ignore[type-arg]
+    for number in range(551):  # 5% of the fees would be passed by the 551st event
+        out = engine.on_trip_event(overspeed_fact(number))
+    entry, alert, summary = out
+    assert entry.delta_paise == 300_000 and entry.damages_paise == 551 * 300_000
+    assert alert.severity == "loss"
+    assert (summary.items[-1]["money_paise"], summary.items[-1]["capped"]) == (
+        551 * 300_000,
+        False,
+    )
+
+
+def test_charges_of_a_capped_category_stop_at_five_percent_of_the_fees(
+    contract: Contract, scenario: Scenario
+) -> None:
+    assert contract.overspeed is not None
+    capped_rule = replace(contract.overspeed, capped=True)
+    engine = Engine(replace(contract, overspeed=capped_rule), scenario)
     cap = FEES * 5 // 100  # Rs 16.5 lakh: reached by the 550th event
     out: list = []  # type: ignore[type-arg]
     for number in range(551):
@@ -132,8 +157,8 @@ def test_infraction_charges_stop_at_five_percent_of_the_fees(
     entry, alert, summary = out
     assert entry.delta_paise == 0 and entry.damages_paise == cap
     assert alert.severity == "notice"
-    assert summary.items[1] == {
-        **summary.items[1], "money_paise": cap, "capped": True, "value": "551 this month"
+    assert summary.items[-1] == {
+        **summary.items[-1], "money_paise": cap, "capped": True, "value": "551 this month"
     }  # fmt: skip
 
 
@@ -147,7 +172,7 @@ def test_the_engine_keeps_the_infraction_count_over_a_restart(
     assert second.on_trip_event(overspeed_fact(1), source=(0, 1)) == []  # counted before
     _, _, summary = second.on_trip_event(overspeed_fact(3), source=(0, 3))
     assert summary.counters == {"overspeed": 4}
-    assert summary.items[1]["money_paise"] == 4 * 300_000
+    assert summary.items[-1]["money_paise"] == 4 * 300_000
 
 
 def test_the_pipeline_finds_an_overspeed_episode_of_the_generator(

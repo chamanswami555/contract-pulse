@@ -39,6 +39,7 @@ class ActualTrip:
     trip: Trip
     start_ms: int
     end_ms: int
+    stretch: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,8 +51,23 @@ class BusState:
     ignition: bool
 
 
+def slow_stretch(trip_id: str, share: float) -> float:
+    """How much longer a trip of a later day takes (1.0 for most trips).
+
+    Chosen from the trip id alone. A slow trip takes 20 to 35 percent longer.
+    """
+    draw = zlib.crc32(b"slow:" + trip_id.encode("ascii")) / 2**32
+    if draw >= share:
+        return 1.0
+    return 1.20 + 0.15 * (draw / share)
+
+
 def actual_times(
-    trips: list[Trip], route: Route, delays: dict[str, int], min_turnaround_s: int
+    trips: list[Trip],
+    route: Route,
+    delays: dict[str, int],
+    min_turnaround_s: int,
+    stretches: dict[str, float] | None = None,
 ) -> list[ActualTrip]:
     """When each trip of one bus really starts and ends, given the delays.
 
@@ -64,8 +80,10 @@ def actual_times(
     for trip in trips:
         wanted = trip.scheduled_start_ms + delays.get(trip.trip_id, 0) * 1000
         start_ms = max(wanted, free_at_ms)
-        actual.append(ActualTrip(trip=trip, start_ms=start_ms, end_ms=start_ms + run_ms))
-        free_at_ms = start_ms + run_ms + min_turnaround_s * 1000
+        stretch = (stretches or {}).get(trip.trip_id, 1.0)
+        end_ms = start_ms + int(run_ms * stretch)
+        actual.append(ActualTrip(trip=trip, start_ms=start_ms, end_ms=end_ms, stretch=stretch))
+        free_at_ms = end_ms + min_turnaround_s * 1000
     return actual
 
 
@@ -158,6 +176,7 @@ class Simulator:
         self._min_turnaround_s = min_turnaround_s
         self._day_start_ms = scenario.day_start_ms()
         self._delays: dict[str, int] = {}
+        self._stretches: dict[str, float] = {}
         self._days: dict[int, list[Trip]] = {}
         self._trips_by_bus: dict[str, list[Trip]] = {bus.bus_id: [] for bus in scenario.buses}
         self._bus_by_trip: dict[str, str] = {}
@@ -193,6 +212,9 @@ class Simulator:
                     )
                     if delay_s:
                         self._delays[trip.trip_id] = delay_s
+                    stretch = slow_stretch(trip.trip_id, self.scenario.daily_slow_share)
+                    if stretch > 1.0:
+                        self._stretches[trip.trip_id] = stretch
             for bus in self.scenario.buses:
                 self._recompute(bus.bus_id)
 
@@ -204,7 +226,9 @@ class Simulator:
         trips = self._trips_by_bus[bus_id]
         if trips:
             route = self.scenario.route(trips[0].route_id)
-            self._actual[bus_id] = actual_times(trips, route, self._delays, self._min_turnaround_s)
+            self._actual[bus_id] = actual_times(
+                trips, route, self._delays, self._min_turnaround_s, self._stretches
+            )
 
     def add_fault(self, fault: Fault, *, now_ms: int | None = None) -> None:
         """Put a fault on a trip. With `now_ms`, refuses a trip that has already started."""
@@ -293,8 +317,13 @@ class Simulator:
                     item.trip.trip_id, self.scenario.overspeed_share, len(route.stops) - 1
                 )
                 lat, lon, speed, heading = _on_route(
-                    route, item.trip.outbound, (ts_ms - item.start_ms) / 1000, fast_leg
+                    route,
+                    item.trip.outbound,
+                    (ts_ms - item.start_ms) / 1000 / item.stretch,
+                    fast_leg,
                 )
+                if item.stretch > 1.0 and speed <= route.cruise_kmh:
+                    speed = speed / item.stretch
                 return BusState(lat, lon, speed, heading, ignition=True)
             parked = item.trip.destination
         if upcoming is not None:

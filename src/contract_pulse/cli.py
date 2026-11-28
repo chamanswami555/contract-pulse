@@ -67,9 +67,10 @@ def run_local(args: argparse.Namespace) -> int:
         when = _local(scenario, alert.ts_ms)
         print(f"{when}  {alert.severity:<7}  {alert.title}  [{rupees(alert.money_at_risk_paise)}]")
     print()
-    if result.kpi_states:
-        final = result.kpi_states[-1]
-        peak = max(result.kpi_states, key=lambda state: state.damages_paise)
+    starts = result.states_of("start_punctuality")
+    if starts:
+        final = starts[-1]
+        peak = max(starts, key=lambda state: state.damages_paise)
         print(f"start punctuality now : {final.value_pct}% (guaranteed {final.guaranteed_pct}%)")
         print(f"trips due / on time   : {final.trips_due} / {final.trips_on_time}")
         print(f"damages if month ends : {rupees(final.damages_paise)}")

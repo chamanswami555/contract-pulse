@@ -126,6 +126,25 @@ def test_a_new_month_starts_from_zero(contract: Contract, scenario: Scenario) ->
     assert state.trips_left == len(build_plan(scenario)) * 31 - 1
 
 
+def test_the_board_follows_the_new_month_and_ignores_a_late_state_of_the_old_one(
+    contract: Contract, scenario: Scenario
+) -> None:
+    board = Board(scenario.utc_offset_minutes)
+    engine = Engine(contract, scenario)
+    november = scenario.day_start_ms(2) + 20 * HOUR_MS
+    december = scenario.day_start_ms(3) + 6 * HOUR_MS
+    old = engine.on_trip_event(result_event(1, november, on_time=True))
+    new = engine.on_trip_event(result_event(2, december, on_time=False))
+    for out in [*old, *new]:
+        board.apply(out)
+    # The new month has one trip. The old one had more than forty thousand.
+    shot = board.snapshot()
+    assert (shot["kpi"]["month"], shot["kpi"]["trips_due"]) == ("2026-12", 1)
+    for out in old:  # a replay gives the state of the old month again
+        board.apply(out)
+    assert board.snapshot()["kpi"]["month"] == "2026-12"
+
+
 def run_engine(engine: Engine, start_ms: int, numbers: range) -> tuple[list[KpiState], list[Alert]]:
     """Feed result facts as two input partitions would give them."""
     states: list[KpiState] = []

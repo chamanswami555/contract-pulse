@@ -29,6 +29,11 @@ MAX_HISTORY = 1500
 HISTORY_BUCKET_MS = 60_000
 
 
+def _order(state: KpiState) -> tuple[str, int]:
+    """Which of two states of a rule is the newer one: later month, then more trips."""
+    return (state.month, state.trips_due)
+
+
 class Board:
     """Thread-safe: one thread feeds events, the web server reads snapshots."""
 
@@ -132,8 +137,11 @@ class Board:
             del self._bus_flag[position.bus_id]  # the late bus is on its way now
 
     def _on_kpi(self, state: KpiState) -> None:
-        # On a replay an older state can come after a newer one: the higher count wins.
-        if self._kpi is not None and state.trips_due < self._kpi.trips_due:
+        if state.kpi_id != "start_punctuality":
+            return  # the other rules reach the screen through the money summary
+        # On a replay an older state can come after a newer one: the newer month wins,
+        # and inside a month the higher count.
+        if self._kpi is not None and _order(state) < _order(self._kpi):
             return
         self._kpi = state
         self._sim_time_ms = max(self._sim_time_ms, state.as_of_ms)
@@ -173,7 +181,7 @@ class Board:
             self._saved_paise += alert.money_at_risk_paise
             self._open_warnings.pop(alert.trip_id, None)
             self._bus_flag.pop(alert.bus_id, None)
-        elif alert.severity in ("loss", "notice") and alert.rule_id != "start_punctuality":
+        elif alert.severity in ("loss", "notice") and alert.rule_id == "overspeed":
             self._infractions += 1
             self._infraction_paise += alert.money_at_risk_paise
         elif alert.severity in ("loss", "notice"):

@@ -98,6 +98,7 @@ class MonthOpening:
     scheduled_trips: int
     opening_trips_due: int
     opening_trips_on_time: int
+    opening_arrivals_on_time: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +119,7 @@ class Scenario:
     daily_late_share: float = 0.0
     daily_saved_share: float = 0.0
     overspeed_share: float = 0.0
+    daily_slow_share: float = 0.0
 
     def route(self, route_id: str) -> Route:
         for route in self.routes:
@@ -236,7 +238,13 @@ def parse_scenario(data: dict[str, Any]) -> Scenario:
         scheduled_trips=_need(month, "scheduled_trips", int, "month"),
         opening_trips_due=_need(month, "opening_trips_due", int, "month"),
         opening_trips_on_time=_need(month, "opening_trips_on_time", int, "month"),
+        opening_arrivals_on_time=month.get("opening_arrivals_on_time", 0),
     )
+    if (
+        type(opening.opening_arrivals_on_time) is not int
+        or not 0 <= opening.opening_arrivals_on_time <= opening.opening_trips_due
+    ):
+        raise ScenarioError("month: arrivals on time must be between 0 and the trips due")
     if not 0 <= opening.opening_trips_on_time <= opening.opening_trips_due:
         raise ScenarioError("month: on-time trips must be between 0 and the trips due")
     if opening.scheduled_trips < opening.opening_trips_due:
@@ -288,6 +296,7 @@ def parse_scenario(data: dict[str, Any]) -> Scenario:
         daily_late_share=_share(daily, "late_share"),
         daily_saved_share=_share(daily, "saved_share"),
         overspeed_share=_share(daily, "overspeed_share"),
+        daily_slow_share=_share(daily, "slow_share"),
     )
 
 

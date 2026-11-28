@@ -30,7 +30,7 @@ from contract_pulse.events import (
     TripEvent,
 )
 from contract_pulse.scenario import Scenario, build_plan
-from contract_pulse.trips import AT_RISK, OVERSPEED, RESULT
+from contract_pulse.trips import ARRIVAL, AT_RISK, OVERSPEED, RESULT
 
 
 def _fraction(value: Decimal) -> Fraction:
@@ -152,6 +152,8 @@ class Engine:
         self._offsets: dict[int, int] = {}  # input partition -> last offset counted
         self._restored: dict[int, int] = {}  # the same, as read back after a restart
         self._infractions: dict[tuple[str, str], int] = {}  # (depot, month) -> events
+        self._arrivals: dict[tuple[str, str], _Counts] = {}
+        self._summary_ms: dict[tuple[str, str], int] = {}  # time of the newest summary
 
     @property
     def monthly_fees_paise(self) -> int:
@@ -193,11 +195,19 @@ class Engine:
                 self._infractions[key] = max(
                     self._infractions.get(key, 0), state.counters.get("overspeed", 0)
                 )
+                self._summary_ms[key] = max(self._summary_ms.get(key, 0), state.as_of_ms)
             if not isinstance(state, KpiState | MoneySummary):
                 continue
             for partition, offset in state.source_offsets.items():
                 number = int(partition)
                 self._restored[number] = max(self._restored.get(number, -1), offset)
+            if isinstance(state, KpiState) and state.kpi_id == "arrival_punctuality":
+                arrival_key = (state.depot_id, state.month)
+                seen = self._arrivals.get(arrival_key)
+                if seen is None or state.trips_due > seen.due:
+                    self._arrivals[arrival_key] = _Counts(
+                        state.trips_due, state.trips_on_time, state.damages_paise
+                    )
             if not isinstance(state, KpiState) or state.kpi_id != self._rule.kpi_id:
                 continue
             key = (state.depot_id, state.month)
@@ -225,12 +235,17 @@ class Engine:
             return [self._at_risk_alert(event)]
         if event.kind == RESULT and event.on_time is not None:
             return self._on_result(event, event.on_time)
+        arrival_rule = self._contract.arrival_punctuality
+        if event.kind == ARRIVAL and event.on_time is not None and arrival_rule is not None:
+            return self._on_arrival(event, event.on_time, arrival_rule)
         if event.kind == OVERSPEED and self._contract.overspeed is not None:
             return self._on_overspeed(event, self._contract.overspeed)
         return []
 
     def _infraction_money(self, rule: InfractionRule, count: int) -> tuple[int, bool]:
         """The charge for `count` infractions of a month, and if the cap cut it."""
+        if not rule.capped:
+            return count * rule.amount_paise, False
         cap = _paise(
             Fraction(self._fees_paise) * _fraction(self._contract.infractions_cap_pct) / 100
         )
@@ -238,7 +253,15 @@ class Engine:
         return min(amount, cap), amount > cap
 
     def _summary(self, depot_id: str, month: str, ts_ms: int) -> MoneySummary:
-        """Every rule of the contract with its money, and the total."""
+        """Every rule of the contract with its money, and the total.
+
+        A result that the clock settles carries the time of its deadline,
+        which can be before the time of a summary already written. The
+        time of a summary never goes back, so a reader that keeps the
+        newest summary keeps the one with the most facts in it.
+        """
+        ts_ms = max(ts_ms, self._summary_ms.get((depot_id, month), 0))
+        self._summary_ms[(depot_id, month)] = ts_ms
         counts = self._counts_for(depot_id, month)
         money = punctuality_money(
             self._rule, self._contract, self._fees_paise, counts.due, counts.on_time
@@ -252,9 +275,48 @@ class Engine:
                 "target": f"{self._rule.guaranteed_pct}% or more",
                 "money_paise": money.damages_paise,
                 "capped": money.capped,
+                "note": "",
             }
         ]
         total = money.damages_paise
+        arrival = self._contract.arrival_punctuality
+        arrival_due = 0
+        if arrival is not None:
+            arrived = self._arrival_counts(depot_id, month, arrival)
+            arrival_due = arrived.due
+            arrival_money = punctuality_money(
+                arrival, self._contract, self._fees_paise, arrived.due, arrived.on_time
+            )
+            # Clause 20.4.5: each of the two is charged. Clause 20.10: one cap for both.
+            cap = _paise(
+                Fraction(self._fees_paise) * _fraction(self._contract.kpi_damages_cap_pct) / 100
+            )
+            both_paise = money.damages_paise + arrival_money.damages_paise
+            total = min(both_paise, cap)
+            note = ""
+            if money.damages_paise > 0 and arrival_money.damages_paise > 0:
+                # The proviso of 20.4.5 needs a finding of the Authority. Show what it is worth.
+                relief = total - max(money.damages_paise, arrival_money.damages_paise)
+                note = (
+                    "Both punctuality rules are charged. If the Authority finds that the "
+                    "late arrivals are a direct result of the late starts, it charges only "
+                    f"one of the two (clause 20.4.5): {rupees(relief)} less."
+                )
+            items[0]["capped"] = money.capped or both_paise > cap
+            items.append(
+                {
+                    "id": arrival.kpi_id,
+                    "title": arrival.title,
+                    "clause": arrival.clause,
+                    "value": (
+                        f"{_pct_text(arrival_money.value_pct)}%" if arrived.due else "no trip yet"
+                    ),
+                    "target": f"{arrival.guaranteed_pct}% or more",
+                    "money_paise": arrival_money.damages_paise,
+                    "capped": arrival_money.capped or both_paise > cap,
+                    "note": note,
+                }
+            )
         events = self._infractions.get((depot_id, month), 0)
         over = self._contract.overspeed
         if over is not None:
@@ -268,11 +330,12 @@ class Engine:
                     "target": f"none; {rupees(over.amount_paise)} each",
                     "money_paise": charged,
                     "capped": capped,
+                    "note": "",
                 }
             )
             total += charged
         return MoneySummary(
-            event_id=f"{depot_id}:{month}:summary:{counts.due}:{events}",
+            event_id=f"{depot_id}:{month}:summary:{counts.due}:{events}:{arrival_due}",
             depot_id=depot_id,
             month=month,
             as_of_ms=ts_ms,
@@ -282,6 +345,99 @@ class Engine:
             counters={"overspeed": events},
             source_offsets={str(p): o for p, o in sorted(self._offsets.items())},
         )
+
+    def _arrival_counts(self, depot_id: str, month: str, rule: PunctualityRule) -> _Counts:
+        key = (depot_id, month)
+        if key not in self._arrivals:
+            opening = self._scenario.month
+            due, on_time = (
+                (opening.opening_trips_due, opening.opening_arrivals_on_time)
+                if month == self._first_month and opening.opening_arrivals_on_time
+                else (0, 0)
+            )
+            money = punctuality_money(rule, self._contract, self._fees_paise, due, on_time)
+            self._arrivals[key] = _Counts(due, on_time, money.damages_paise)
+        return self._arrivals[key]
+
+    def _on_arrival(self, event: TripEvent, on_time: bool, rule: PunctualityRule) -> list[Event]:
+        """Arrival punctuality: the same money rule as for starts, on its own counts."""
+        month = self._scenario.month_key(event.scheduled_start_ms)
+        counts = self._arrival_counts(event.depot_id, month, rule)
+        counts.due += 1
+        if on_time:
+            counts.on_time += 1
+        money = punctuality_money(
+            rule, self._contract, self._fees_paise, counts.due, counts.on_time
+        )
+        delta = money.damages_paise - counts.damages_paise
+        counts.damages_paise = money.damages_paise
+        trips_left = max(0, self._scheduled_trips(month) - counts.due)
+        best = punctuality_money(
+            rule,
+            self._contract,
+            self._fees_paise,
+            counts.due + trips_left,
+            counts.on_time + trips_left,
+        )
+        late = punctuality_money(
+            rule, self._contract, self._fees_paise, counts.due + 1, counts.on_time
+        )
+        fine = punctuality_money(
+            rule, self._contract, self._fees_paise, counts.due + 1, counts.on_time + 1
+        )
+        out: list[Event] = [
+            KpiState(
+                event_id=f"{event.depot_id}:{month}:{rule.kpi_id}:{counts.due}",
+                depot_id=event.depot_id,
+                month=month,
+                kpi_id=rule.kpi_id,
+                clause=rule.clause,
+                as_of_ms=event.ts_ms,
+                trips_due=counts.due,
+                trips_on_time=counts.on_time,
+                value_pct=_pct_text(money.value_pct),
+                guaranteed_pct=_pct_text(_fraction(rule.guaranteed_pct)),
+                shortfall_pct=_pct_text(money.shortfall_pct),
+                monthly_fees_paise=self._fees_paise,
+                damages_paise=money.damages_paise,
+                incentive_paise=money.incentive_paise,
+                capped=money.capped,
+                late_trip_cost_paise=(late.damages_paise - late.incentive_paise)
+                - (fine.damages_paise - fine.incentive_paise),
+                trips_to_recover=trips_to_recover(rule, counts.due, counts.on_time),
+                late_trips_to_next_percent=late_trips_to_next_percent(
+                    rule, counts.due, counts.on_time
+                ),
+                trips_left=trips_left,
+                best_possible_pct=_pct_text(best.value_pct),
+                best_possible_damages_paise=best.damages_paise,
+                source_offsets={str(p): o for p, o in sorted(self._offsets.items())},
+            )
+        ]
+        if delta != 0:
+            reason = "arrived on time" if on_time else "arrived late or did not arrive in time"
+            out.append(
+                LedgerEntry(
+                    event_id=f"{event.event_id}:ledger",
+                    depot_id=event.depot_id,
+                    month=month,
+                    kpi_id=rule.kpi_id,
+                    clause=rule.clause,
+                    ts_ms=event.ts_ms,
+                    delta_paise=delta,
+                    damages_paise=money.damages_paise,
+                    cause_event_id=event.event_id,
+                    trip_id=event.trip_id,
+                    bus_id=event.bus_id,
+                    explain=(
+                        f"Trip {event.trip_id} {reason}. {rule.title} is now "
+                        f"{_pct_text(money.value_pct)}% against {rule.guaranteed_pct}% "
+                        f"(clause {rule.clause})."
+                    ),
+                )
+            )
+        out.append(self._summary(event.depot_id, month, event.ts_ms))
+        return out
 
     def _on_overspeed(self, event: TripEvent, rule: InfractionRule) -> list[Event]:
         month = self._scenario.month_key(event.ts_ms)

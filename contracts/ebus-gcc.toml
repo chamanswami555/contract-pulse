@@ -16,9 +16,9 @@ rate_paise_per_km = 5500            # Rs 55.00 for each kilometre
 assured_km_per_bus_month = 6000     # 72,000 km for each bus in a year
 
 [caps]
-kpi_damages_pct = 10.0              # clause 20.10: damages for the indicators, cap in % of Monthly Fees
+kpi_damages_pct = 10.0              # clause 20.10: damages for all indicators together, cap in % of Monthly Fees
 incentives_pct = 5.0                # cap on incentives in % of Monthly Fees
-infractions_pct = 5.0               # clause 20.10: infraction charges, cap in % of Monthly Fees
+infractions_pct = 5.0               # clause 20.10: infraction charges of the capped categories, in % of Monthly Fees
 
 [[kpis]]
 id = "start_punctuality"
@@ -34,6 +34,21 @@ incentive_pct_of_fees_per_pct = 0.05  # 20.4.6: 0.05% of Monthly Fees for every 
 # charges only whole percents. The engine supports both readings.
 step_mode = "pro_rata"
 
+[[kpis]]
+id = "arrival_punctuality"
+clause = "20.4"
+title = "Arrival Punctuality"
+guaranteed_pct = 80.0               # 20.4.4: 80% of trips arrive on time in a month
+relaxation_pct_of_trip = 10.0       # 20.4.3: 10% of the scheduled trip time ...
+relaxation_max_s = 900              # ... and 15 minutes at most
+damages_pct_of_fees_per_pct = 1.0   # 20.4.5
+incentive_pct_of_fees_per_pct = 0.05  # 20.4.6
+step_mode = "pro_rata"
+# 20.4.5 also says: if the Authority finds that the late arrivals are a direct
+# result of the late starts, it charges only one of the two. That is a finding
+# of the Authority, so the engine charges both and shows what the finding
+# would take off.
+
 [[infractions]]
 id = "overspeed"
 clause = "Schedule S, Table E"
@@ -41,3 +56,4 @@ title = "Overspeeding"
 amount_paise = 300000               # Rs 3,000 for each infraction of category E
 limit_kmh = 50.0                    # demo value: the real limit is the one the authority notifies
 min_seconds = 20                    # our own setting: above the limit for this long counts as one event
+capped = false                      # Schedule S: the infractions of tables E, F and G have no cap

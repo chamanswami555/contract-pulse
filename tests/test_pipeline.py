@@ -69,8 +69,9 @@ def test_the_morning_of_the_demo_depot(contract: Contract, scenario: Scenario) -
             assert alert.money_at_risk_paise > 0
 
     # The money: it was above zero at some moment, and each figure follows the rule.
-    assert max(state.damages_paise for state in result.kpi_states) > 0
-    final = result.kpi_states[-1]
+    starts = result.states_of("start_punctuality")
+    assert max(state.damages_paise for state in starts) > 0
+    final = starts[-1]
     opening = scenario.month
     assert final.trips_due == opening.opening_trips_due + len(results)
     assert final.trips_on_time == opening.opening_trips_on_time + len(results) - len(late)

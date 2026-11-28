@@ -1,7 +1,9 @@
 """Stage 2, the trip matcher: positions in, facts about planned trips out.
 
 For start punctuality it answers one question for every planned trip: did the
-bus leave the first stop within the relaxation?
+bus leave the first stop within the relaxation? For arrival punctuality: did
+it reach the last stop within the relaxation of the arrival? It also reports
+each time a bus on a trip stays above the speed limit.
 
 Time here is event time: the time inside the packets, not the clock of the
 machine. The matcher keeps a watermark, "the stream has reached this moment",
@@ -24,6 +26,7 @@ AT_RISK = "start_at_risk"
 RESULT = "start_result"
 DEPARTED_LATE = "departed_late"
 OVERSPEED = "overspeed"
+ARRIVAL = "arrival_result"
 
 
 @dataclass(slots=True)
@@ -32,6 +35,8 @@ class _TripState:
     armed: bool = False
     departed: bool = False
     result_sent: bool = False
+    judged: bool = False  # the start got a real result, so the arrival is judged too
+    arrival_sent: bool = False
 
 
 class TripMatcher:
@@ -48,7 +53,16 @@ class TripMatcher:
         lanes: int = 1,
         overspeed_kmh: float | None = None,
         overspeed_min_s: int = 20,
+        arrival_relaxation_pct: float | None = None,
+        arrival_relaxation_max_s: int = 900,
+        arrive_radius_m: float = 30.0,
+        arrival_silence_s: int = 60,
     ) -> None:
+        self._arrival_pct = arrival_relaxation_pct
+        self._arrival_max_ms = arrival_relaxation_max_s * 1000
+        self._arrive_radius_m = arrive_radius_m
+        self._arrival_silence_ms = arrival_silence_s * 1000
+        self._arrival_timers: list[tuple[int, str]] = []
         self._overspeed_kmh = overspeed_kmh
         self._overspeed_min_ms = overspeed_min_s * 1000
         self._enroute: dict[str, Trip] = {}  # bus -> the trip it last left for
@@ -95,6 +109,10 @@ class TripMatcher:
             start = trip.scheduled_start_ms
             heapq.heappush(self._warn_timers, (start + self._warn_after_ms, trip.trip_id))
             heapq.heappush(self._close_timers, (start + self._relaxation_ms, trip.trip_id))
+            if self._arrival_pct is not None:
+                heapq.heappush(
+                    self._arrival_timers, (self._arrival_deadline_ms(trip), trip.trip_id)
+                )
 
     @property
     def watermark_ms(self) -> int:
@@ -114,8 +132,12 @@ class TripMatcher:
         # A packet older than the last one of the same bus cannot move the bus.
         in_order = position.ts_ms >= self._last_ts_by_bus.get(position.bus_id, 0)
         if position.fix and in_order:
+            before_ms = self._last_ts_by_bus.get(position.bus_id)
             self._first_ts_by_bus.setdefault(position.bus_id, position.ts_ms)
             self._last_ts_by_bus[position.bus_id] = position.ts_ms
+            arrival = self._check_arrival(position, before_ms)
+            if arrival is not None:
+                events.append(arrival)
             departure = self._check_departure(position)
             if departure is not None:
                 events.append(departure)
@@ -176,9 +198,60 @@ class TripMatcher:
         delay_s = max(0, delay_ms // 1000)
         if state.result_sent:
             return self._event(DEPARTED_LATE, trip, position.ts_ms, None, delay_s, "departed")
-        state.result_sent = True
+        state.result_sent = state.judged = True
         on_time = delay_ms <= self._relaxation_ms
         return self._event(RESULT, trip, position.ts_ms, on_time, delay_s, "departed")
+
+    def _arrival_deadline_ms(self, trip: Trip) -> int:
+        """Scheduled arrival plus the relaxation: a share of the trip time, with a ceiling."""
+        planned_ms = trip.scheduled_end_ms - trip.scheduled_start_ms
+        relaxation_ms = min(
+            int(planned_ms * (self._arrival_pct or 0.0) / 100), self._arrival_max_ms
+        )
+        return trip.scheduled_end_ms + relaxation_ms
+
+    def _check_arrival(self, position: Position, before_ms: int | None) -> TripEvent | None:
+        """The bus reaches the last stop of the trip it left for.
+
+        A bus is on a trip only after the matcher saw it leave, so the start
+        of that trip has a result.
+
+        `before_ms` is the time of the packet before this one. If the bus
+        was silent across the deadline and is at the stop when it is seen
+        again, nobody saw when it arrived, and the arrival gets no result.
+        """
+        trip = self._enroute.get(position.bus_id)
+        if trip is None or self._arrival_pct is None:
+            return None
+        state = self._states[trip.trip_id]
+        if state.arrival_sent:
+            return None
+        away_m = distance_m(position.lat, position.lon, trip.destination.lat, trip.destination.lon)
+        if away_m > self._arrive_radius_m:
+            return None
+        state.arrival_sent = True
+        deadline_ms = self._arrival_deadline_ms(trip)
+        on_time = position.ts_ms <= deadline_ms
+        silent = before_ms is None or position.ts_ms - before_ms > self._arrival_silence_ms
+        if not on_time and silent and (before_ms is None or before_ms <= deadline_ms):
+            return None
+        return self._arrival_event(trip, position.ts_ms, on_time, "arrived")
+
+    def _arrival_event(self, trip: Trip, ts_ms: int, on_time: bool, evidence: str) -> TripEvent:
+        return TripEvent(
+            event_id=f"{trip.trip_id}:{ARRIVAL}",
+            kind=ARRIVAL,
+            trip_id=trip.trip_id,
+            bus_id=trip.bus_id,
+            route_id=trip.route_id,
+            depot_id=trip.depot_id,
+            scheduled_start_ms=trip.scheduled_start_ms,
+            deadline_ms=self._arrival_deadline_ms(trip),
+            ts_ms=ts_ms,
+            on_time=on_time,
+            delay_s=max(0, (ts_ms - trip.scheduled_end_ms) // 1000),
+            evidence=evidence,
+        )
 
     def _check_overspeed(self, position: Position) -> TripEvent | None:
         """One fact for each time a bus on a trip stays above the speed limit."""
@@ -227,7 +300,7 @@ class TripMatcher:
 
         A warning is advice, so it fires on the newest packet time, at once.
         A result is final, so it waits for the watermark: a packet that is a
-        little late can still show that the bus left in time.
+        little late can still show that the bus left, or arrived, in time.
         A deadline is passed only when the clock is strictly after it: a bus
         that leaves exactly at the end of the relaxation is on time.
         """
@@ -241,8 +314,19 @@ class TripMatcher:
             due_ms, trip_id = heapq.heappop(self._close_timers)
             state = self._states[trip_id]
             if not state.departed and not state.result_sent and self._watched(state):
-                state.result_sent = True
+                state.result_sent = state.judged = True
                 events.append(self._event(RESULT, state.trip, due_ms, False, None, "window_closed"))
+        while self._arrival_timers and self._arrival_timers[0][0] < self._watermark_ms:
+            due_ms, trip_id = heapq.heappop(self._arrival_timers)
+            state = self._states[trip_id]
+            if state.judged and not state.arrival_sent:
+                state.arrival_sent = True
+                # Late only if the bus was seen after the deadline, away from the stop.
+                # A bus that went silent gets no result: no data is not a late bus.
+                # Silence is the subject of the data availability rule.
+                seen_ms = self._last_ts_by_bus.get(state.trip.bus_id, 0)
+                if seen_ms > due_ms:
+                    events.append(self._arrival_event(state.trip, due_ms, False, "not_arrived"))
         return events
 
     def _event(

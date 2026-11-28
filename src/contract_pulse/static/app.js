@@ -185,11 +185,18 @@ function drawRules(summary) {
       cell("Clause", item.clause),
       cell("Now", item.value, "num"),
       cell("Contract asks", item.target),
-      cell("Money", money(item.money_paise) + (item.capped ? " (cap reached)" : ""), "num"),
+      cell(
+        "Money",
+        money(item.money_paise) + (item.capped ? " (cap reached)" : ""),
+        "num",
+      ),
     );
     return row;
   }));
   byId("rules").hidden = false;
+  const noted = summary.items.find((item) => item.note);
+  byId("rules-note").textContent = noted ? noted.note : "";
+  byId("rules-note").hidden = !noted;
 }
 
 function drawMoney(kpi, summary) {

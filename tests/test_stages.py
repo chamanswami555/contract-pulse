@@ -70,7 +70,11 @@ def test_topics_carry_the_same_result_as_the_direct_pipeline(
     assert len(log[topics.money_ledger]) > 0
 
     keys = {m.key for m in log[topics.money_state]}
-    assert keys == {"D1:2026-11:start_punctuality", "D1:2026-11:summary"}
+    assert keys == {
+        "D1:2026-11:start_punctuality",
+        "D1:2026-11:arrival_punctuality",
+        "D1:2026-11:summary",
+    }
     assert isinstance(from_json(log[topics.money_state][0].value), KpiState)
 
 

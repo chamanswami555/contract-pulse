@@ -36,6 +36,10 @@ DAILY_LATE_SHARE = 0.105
 DAILY_SAVED_SHARE = 0.04
 # Every day, the first included: a bus goes over the speed limit on this share of the trips.
 OVERSPEED_SHARE = 0.02
+# Later days: this share of the trips runs slow (traffic) and arrives late.
+DAILY_SLOW_SHARE = 0.06
+# Before the simulated day, arrivals were a little above the guaranteed 80%.
+OPENING_ARRIVALS_ON_TIME_SHARE = 0.823
 LATE_DELAY_S = 420  # 7 minutes: after the relaxation of 5 minutes
 SAVED_DELAY_S = 200  # warned at 2 minutes, leaves before the relaxation ends
 
@@ -85,12 +89,14 @@ def body(month: tuple[int, int, int], faults: list[tuple[str, int]]) -> str:
         f"scheduled_trips = {month[0]}",
         f"opening_trips_due = {month[1]}",
         f"opening_trips_on_time = {month[2]}",
+        f"opening_arrivals_on_time = {math.ceil(month[1] * OPENING_ARRIVALS_ON_TIME_SHARE)}",
         "",
         "# From the second day on, a fixed share of the trips starts late (see the simulator).",
         "[daily_faults]",
         f"late_share = {DAILY_LATE_SHARE}",
         f"saved_share = {DAILY_SAVED_SHARE}",
         f"overspeed_share = {OVERSPEED_SHARE}",
+        f"slow_share = {DAILY_SLOW_SHARE}",
     ]
     for number in range(ROUTES):
         lines += [

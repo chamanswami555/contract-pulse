@@ -40,6 +40,10 @@ class RunResult:
     alerts: list[Alert] = field(default_factory=list)
     summaries: list[MoneySummary] = field(default_factory=list)
 
+    def states_of(self, kpi_id: str) -> list[KpiState]:
+        """The states of one rule, oldest first."""
+        return [state for state in self.kpi_states if state.kpi_id == kpi_id]
+
 
 class LocalPipeline:
     def __init__(self, contract: Contract, scenario: Scenario) -> None:

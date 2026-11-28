@@ -54,7 +54,7 @@ def test_the_board_shows_what_the_pipeline_wrote(
     board, pipeline = morning
     result = pipeline.result
     shot = board.snapshot()
-    final = result.kpi_states[-1]
+    final = result.states_of("start_punctuality")[-1]
     assert shot["kpi"]["trips_due"] == final.trips_due
     assert shot["kpi"]["damages_paise"] == final.damages_paise
 
@@ -96,10 +96,11 @@ def test_the_same_message_twice_changes_no_count(
         board.apply(alert)
     for entry in pipeline.result.ledger:
         board.apply(entry)
-    board.apply(pipeline.result.kpi_states[0])  # an old state after a newer one
+    starts = pipeline.result.states_of("start_punctuality")
+    board.apply(starts[0])  # an old state after a newer one
     after = board.snapshot()
     assert after["today"] == before
-    assert after["kpi"]["trips_due"] == pipeline.result.kpi_states[-1].trips_due
+    assert after["kpi"]["trips_due"] == starts[-1].trips_due
 
 
 def test_a_warning_stays_open_until_its_trip_is_settled(
@@ -262,7 +263,8 @@ def test_the_stream_sends_the_picture_only_when_it_changed(
     chunks = asyncio.run(collect())
     assert len(chunks) == 1  # three loops, one picture: nothing changed in between
     assert chunks[0].startswith("data: ") and chunks[0].endswith("\n\n")
-    assert json.loads(chunks[0][6:])["kpi"]["trips_due"] == pipeline.result.kpi_states[-1].trips_due
+    final = pipeline.result.states_of("start_punctuality")[-1]
+    assert json.loads(chunks[0][6:])["kpi"]["trips_due"] == final.trips_due
 
 
 def test_a_command_delays_the_next_starts_of_one_route(scenario: Scenario) -> None:

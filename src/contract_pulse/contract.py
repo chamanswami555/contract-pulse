@@ -42,6 +42,9 @@ class PunctualityRule:
     damages_pct_of_fees_per_pct: Decimal
     incentive_pct_of_fees_per_pct: Decimal
     step_mode: str
+    # Arrival only: the relaxation is a share of the scheduled trip time, with a ceiling.
+    relaxation_pct_of_trip: Decimal = Decimal(0)
+    relaxation_max_s: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +57,7 @@ class InfractionRule:
     amount_paise: int
     limit_kmh: float
     min_seconds: int
+    capped: bool  # does the cap on infraction charges cover this category?
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +70,7 @@ class Contract:
     incentives_cap_pct: Decimal
     start_punctuality: PunctualityRule
     infractions_cap_pct: Decimal = Decimal(5)
+    arrival_punctuality: PunctualityRule | None = None
     overspeed: InfractionRule | None = None
 
 
@@ -92,6 +97,33 @@ def _positive_int(table: dict[str, Any], key: str, where: str) -> int:
     return value
 
 
+def _arrival(table: object) -> PunctualityRule | None:
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ContractError("kpi arrival_punctuality: must be a table")
+    where = "kpi arrival_punctuality"
+    step_mode = _need(table, "step_mode", str, where)
+    if step_mode not in STEP_MODES:
+        raise ContractError(f"{where}: 'step_mode' must be one of {sorted(STEP_MODES)}")
+    guaranteed = _pct(table, "guaranteed_pct", where)
+    if not Decimal(0) < guaranteed < Decimal(100):
+        raise ContractError(f"{where}: 'guaranteed_pct' must be above 0 and below 100")
+    return PunctualityRule(
+        kpi_id="arrival_punctuality",
+        clause=_need(table, "clause", str, where),
+        title=_need(table, "title", str, where),
+        guaranteed_pct=guaranteed,
+        relaxation_s=0,
+        warn_after_s=0,
+        damages_pct_of_fees_per_pct=_pct(table, "damages_pct_of_fees_per_pct", where),
+        incentive_pct_of_fees_per_pct=_pct(table, "incentive_pct_of_fees_per_pct", where),
+        step_mode=step_mode,
+        relaxation_pct_of_trip=_pct(table, "relaxation_pct_of_trip", where),
+        relaxation_max_s=_positive_int(table, "relaxation_max_s", where),
+    )
+
+
 def _overspeed(infractions: object) -> InfractionRule | None:
     if not isinstance(infractions, list):
         raise ContractError("contract: 'infractions' must be a list")
@@ -102,6 +134,9 @@ def _overspeed(infractions: object) -> InfractionRule | None:
         limit = float(_need(table, "limit_kmh", (int, float), where))
         if not 5.0 <= limit <= 150.0:
             raise ContractError(f"{where}: 'limit_kmh' must be between 5 and 150")
+        capped = table.get("capped")
+        if not isinstance(capped, bool):
+            raise ContractError(f"{where}: 'capped' must be true or false")
         return InfractionRule(
             infraction_id="overspeed",
             clause=_need(table, "clause", str, where),
@@ -109,6 +144,7 @@ def _overspeed(infractions: object) -> InfractionRule | None:
             amount_paise=_positive_int(table, "amount_paise", where),
             limit_kmh=limit,
             min_seconds=_positive_int(table, "min_seconds", where),
+            capped=capped,
         )
     return None
 
@@ -157,6 +193,7 @@ def parse_contract(data: dict[str, Any]) -> Contract:
         ),
         infractions_cap_pct=_pct(caps_table, "infractions_pct", "caps"),
         overspeed=_overspeed(data.get("infractions", [])),
+        arrival_punctuality=_arrival(by_id.get("arrival_punctuality")),
     )
 
 

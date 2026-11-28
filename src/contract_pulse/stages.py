@@ -69,11 +69,18 @@ class PlanFeeder:
 
 
 def overspeed_settings(contract: Contract) -> dict[str, Any]:
-    """The speed limit of the contract, in the names the trip matcher takes."""
+    """The speed limit and the arrival relaxation of the contract, for the trip matcher."""
     rule = contract.overspeed
-    if rule is None:
-        return {}
-    return {"overspeed_kmh": rule.limit_kmh, "overspeed_min_s": rule.min_seconds}
+    settings: dict[str, Any] = {}
+    if rule is not None:
+        settings.update(overspeed_kmh=rule.limit_kmh, overspeed_min_s=rule.min_seconds)
+    arrival = contract.arrival_punctuality
+    if arrival is not None:
+        settings.update(
+            arrival_relaxation_pct=float(arrival.relaxation_pct_of_trip),
+            arrival_relaxation_max_s=arrival.relaxation_max_s,
+        )
+    return settings
 
 
 def gate_stage(scenario: Scenario, topics: Topics) -> Stage:

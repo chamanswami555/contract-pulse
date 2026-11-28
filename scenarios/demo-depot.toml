@@ -21,12 +21,14 @@ layover_s = 420
 scheduled_trips = 49200
 opening_trips_due = 44280
 opening_trips_on_time = 38524
+opening_arrivals_on_time = 36443
 
 # From the second day on, a fixed share of the trips starts late (see the simulator).
 [daily_faults]
 late_share = 0.105
 saved_share = 0.04
 overspeed_share = 0.02
+slow_share = 0.06
 
 [[routes]]
 id = "R1"
