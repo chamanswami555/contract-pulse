@@ -6,6 +6,8 @@ This is the only module that imports the client library.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
+from typing import Any
 
 from confluent_kafka import (
     OFFSET_BEGINNING,
@@ -24,6 +26,7 @@ from contract_pulse.stages import Message
 
 METADATA_TIMEOUT_S = 20.0
 FLUSH_TIMEOUT_S = 30.0
+READ_TO_END_TIMEOUT_S = 120.0
 
 
 def ensure_topics(kafka: KafkaSettings, topics: tuple[str, ...]) -> tuple[list[str], list[str]]:
@@ -63,6 +66,16 @@ def partition_count(kafka: KafkaSettings, topic: str) -> int:
     """How many partitions a topic has (0 if it does not exist)."""
     metadata = AdminClient(kafka.client_config()).list_topics(topic, timeout=METADATA_TIMEOUT_S)
     return len(metadata.topics[topic].partitions)
+
+
+def _message(record: Any) -> Message:
+    return Message(
+        topic=record.topic() or "",
+        key=(record.key() or b"").decode("utf-8", "replace"),
+        value=(record.value() or b"").decode("utf-8", "replace"),
+        partition=record.partition() or 0,
+        offset=offset if (offset := record.offset()) is not None else -1,
+    )
 
 
 class KafkaSource:
@@ -123,15 +136,7 @@ class KafkaSource:
                 if error.code() == KafkaError._PARTITION_EOF:
                     continue
                 raise KafkaException(error)
-            messages.append(
-                Message(
-                    topic=record.topic() or "",
-                    key=(record.key() or b"").decode("utf-8", "replace"),
-                    value=(record.value() or b"").decode("utf-8", "replace"),
-                    partition=record.partition() or 0,
-                    offset=offset if (offset := record.offset()) is not None else -1,
-                )
-            )
+            messages.append(_message(record))
         return messages
 
     def commit(self) -> None:
@@ -140,6 +145,70 @@ class KafkaSource:
 
     def close(self) -> None:
         self._consumer.close()
+
+
+def drain(
+    poll: Callable[[], list[Message | int]],
+    partitions: set[int],
+    *,
+    timeout_s: float = READ_TO_END_TIMEOUT_S,
+    clock: Callable[[], float] = time.monotonic,
+) -> list[Message]:
+    """Collect messages until every partition has said that its end is reached.
+
+    `poll` gives messages, and the number of a partition when the reader has
+    come to the end of that partition. An empty poll does not end the reading:
+    a slow first answer of the broker must not look like an empty topic.
+    Raises RuntimeError when the ends are not reached in time.
+    """
+    left = set(partitions)
+    messages: list[Message] = []
+    deadline = clock() + timeout_s
+    while left:
+        if clock() >= deadline:
+            raise RuntimeError(f"the end of the topic was not reached in {timeout_s:.0f} s")
+        for item in poll():
+            if isinstance(item, Message):
+                if item.partition in left:
+                    messages.append(item)  # what comes after the end is not part of the reading
+            else:
+                left.discard(item)
+    return messages
+
+
+def read_to_end(kafka: KafkaSettings, topic: str, group: str) -> list[Message]:
+    """Every message a topic holds now, from the first kept one to the end of each partition."""
+    consumer = Consumer(
+        {
+            **kafka.client_config(),
+            "group.id": group,
+            "enable.auto.commit": False,
+            "enable.partition.eof": True,
+        }
+    )
+    try:
+        partitions = set(
+            consumer.list_topics(topic, timeout=METADATA_TIMEOUT_S).topics[topic].partitions
+        )
+        if not partitions:
+            raise RuntimeError(f"topic {topic} does not exist")
+        consumer.assign([TopicPartition(topic, p, OFFSET_BEGINNING) for p in partitions])
+
+        def poll() -> list[Message | int]:
+            items: list[Message | int] = []
+            for record in consumer.consume(num_messages=1000, timeout=1.0):
+                error = record.error()
+                if error is None:
+                    items.append(_message(record))
+                elif error.code() == KafkaError._PARTITION_EOF:
+                    items.append(record.partition() or 0)
+                else:
+                    raise KafkaException(error)
+            return items
+
+        return drain(poll, partitions)
+    finally:
+        consumer.close()
 
 
 class KafkaSink:

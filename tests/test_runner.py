@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from contract_pulse.config import ConfigError, load_env_file, load_kafka_settings
+from contract_pulse.kafka_io import drain
 from contract_pulse.runner import run_simulator, run_stage
 from contract_pulse.scenario import Scenario
 from contract_pulse.simulator import Simulator
@@ -221,3 +222,30 @@ def test_a_first_start_logs_the_epoch_to_keep(scenario: Scenario) -> None:
     )
     assert logged[0]["epoch"] == "2026-11-28T00:01:40Z"
     assert logged[0]["sim_time_ms"] == scenario.day_start_ms() + 6 * 3_600_000
+
+
+def test_reading_to_the_end_does_not_stop_at_an_empty_poll() -> None:
+    """Two partitions with data and one empty. The broker answers slowly at first."""
+    a, b, c, d, e = (
+        Message("t", "k", "a", partition=0, offset=7),
+        Message("t", "k", "b", partition=1, offset=40),
+        Message("t", "k", "c", partition=0, offset=8),
+        Message("t", "k", "d", partition=1, offset=41),
+        Message("t", "k", "new, after the end", partition=1, offset=42),
+    )
+    batches: list[list[Message | int]] = [[], [], [a, b, 2], [], [c, 1], [e, 0], [d]]
+    read = drain(lambda: batches.pop(0), {0, 1, 2})
+    assert [m.value for m in read] == ["a", "b", "c"]
+    assert batches == [[d]]  # it stopped when the last partition reached its end
+
+
+def test_reading_to_the_end_gives_up_with_an_error_not_with_a_part() -> None:
+    real = {"now": 0.0}
+
+    def poll() -> list[Message | int]:
+        real["now"] += 50.0
+        return []
+
+    with pytest.raises(RuntimeError, match="end of the topic"):
+        drain(poll, {0}, timeout_s=120.0, clock=lambda: real["now"])
+    assert drain(poll, set()) == []

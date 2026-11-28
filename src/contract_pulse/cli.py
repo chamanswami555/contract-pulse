@@ -111,25 +111,22 @@ class _StopFlag:
 
 
 def _saved_money_states(kafka: KafkaSettings, settings: Settings) -> list[Event]:
-    """Read the money states that are still in the output topic (the engine's memory)."""
-    from contract_pulse.kafka_io import KafkaSource
+    """Read the money states that are still in the output topic (the engine's memory).
 
-    source = KafkaSource(kafka, settings.topics.money_state, settings.group, replay=True)
+    The topic is read to the end it has now. If that fails, the engine does
+    not start: to begin from the opening figures by mistake would lose the
+    counts of the month without a word.
+    """
+    from contract_pulse.kafka_io import read_to_end
+
     states: list[Event] = []
-    idle = 0
-    try:
-        while idle < 3:
-            batch = source.poll(1000, 1.0)
-            idle = 0 if batch else idle + 1
-            for message in batch:
-                try:
-                    event = from_json(message.value)
-                except ValueError:
-                    continue
-                if isinstance(event, KpiState | MoneySummary):
-                    states.append(event)
-    finally:
-        source.close()
+    for message in read_to_end(kafka, settings.topics.money_state, settings.group):
+        try:
+            event = from_json(message.value)
+        except ValueError:
+            continue
+        if isinstance(event, KpiState | MoneySummary):
+            states.append(event)
     return states
 
 
