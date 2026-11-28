@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import time
 import zlib
+from bisect import bisect_right
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
@@ -78,6 +79,16 @@ def silent_spell(
     place = zlib.crc32(b"silent-at:" + name) / 2**32
     start_ms = opens_ms + int(place * max(0, closes_ms - opens_ms - length_ms))
     return start_ms, start_ms + length_ms
+
+
+def speed_wobble(bus_id: str, ts_ms: int) -> float:
+    """A factor near 1 for the speed a device reports: no bus holds one speed.
+
+    Chosen from the bus and the half minute alone, between 0.88 and 1.12. It
+    changes what the device reports, not where the bus is.
+    """
+    draw = zlib.crc32(f"speed:{bus_id}:{ts_ms // 30_000}".encode("ascii")) / 2**32
+    return 0.88 + 0.24 * draw
 
 
 def actual_times(
@@ -241,6 +252,7 @@ class Simulator:
         self._trips_by_bus: dict[str, list[Trip]] = {bus.bus_id: [] for bus in scenario.buses}
         self._bus_by_trip: dict[str, str] = {}
         self._actual: dict[str, list[ActualTrip]] = {bus.bus_id: [] for bus in scenario.buses}
+        self._ends: dict[str, list[int]] = {bus.bus_id: [] for bus in scenario.buses}
         self._by_phase: dict[int, list[Bus]] = {}
         self._windows: dict[int, tuple[int, int]] = {}
         for bus in scenario.buses:
@@ -295,6 +307,7 @@ class Simulator:
             self._actual[bus_id] = actual_times(
                 trips, route, self._delays, self._min_turnaround_s, self._stretches
             )
+            self._ends[bus_id] = [item.end_ms for item in self._actual[bus_id]]
 
     def add_fault(self, fault: Fault, *, now_ms: int | None = None) -> None:
         """Put a fault on a trip. With `now_ms`, refuses a trip that has already started."""
@@ -372,26 +385,25 @@ class Simulator:
         """Where the bus is at a moment, and what it is doing."""
         actual = self._actual[bus.bus_id]
         route = self.scenario.route(bus.route_id)
-        parked = route.stops[0]
-        upcoming: ActualTrip | None = None
-        for item in actual:
-            if ts_ms < item.start_ms:
-                upcoming = item
-                break
-            if ts_ms < item.end_ms:
-                fast_leg = overspeed_leg(
-                    item.trip.trip_id, self.scenario.overspeed_share, len(route.stops) - 1
-                )
-                lat, lon, speed, heading = _on_route(
-                    route,
-                    item.trip.outbound,
-                    (ts_ms - item.start_ms) / 1000 / item.stretch,
-                    fast_leg,
-                )
-                if item.stretch > 1.0 and speed <= route.cruise_kmh:
-                    speed = speed / item.stretch
-                return BusState(lat, lon, speed, heading, ignition=True)
-            parked = item.trip.destination
+        # The first trip that is not over yet. The search does not grow with the days.
+        index = bisect_right(self._ends[bus.bus_id], ts_ms)
+        parked = actual[index - 1].trip.destination if index > 0 else route.stops[0]
+        upcoming: ActualTrip | None = actual[index] if index < len(actual) else None
+        if upcoming is not None and ts_ms >= upcoming.start_ms:
+            item = upcoming
+            fast_leg = overspeed_leg(
+                item.trip.trip_id, self.scenario.overspeed_share, len(route.stops) - 1
+            )
+            lat, lon, speed, heading = _on_route(
+                route,
+                item.trip.outbound,
+                (ts_ms - item.start_ms) / 1000 / item.stretch,
+                fast_leg,
+            )
+            if item.stretch > 1.0 and speed <= route.cruise_kmh:
+                speed = speed / item.stretch
+            speed = round(speed * speed_wobble(bus.bus_id, ts_ms), 1)
+            return BusState(lat, lon, speed, heading, ignition=True)
         if upcoming is not None:
             # After a trip the bus waits where it arrived. Once the service of the
             # next trip's day has opened, it stands at that trip's first stop.

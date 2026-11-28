@@ -195,7 +195,9 @@ def test_the_pipeline_finds_an_overspeed_episode_of_the_generator(
     result = pipeline.run(trip.scheduled_start_ms - 300_000, trip.scheduled_end_ms)
     found = [e for e in result.trip_events if e.kind == "overspeed" and e.trip_id == trip.trip_id]
     assert len(found) == 1
-    assert "62 km/h" in found[0].evidence
+    # The device reports a speed that moves a little around 62 km/h, always above the limit.
+    reported = int(found[0].evidence.split(" km/h")[0])
+    assert 54 <= reported <= 70 and "limit 50 km/h" in found[0].evidence
     charged = [e for e in result.ledger if e.kpi_id == "overspeed" and e.trip_id == trip.trip_id]
     assert [e.delta_paise for e in charged] == [300_000]
 
@@ -222,3 +224,24 @@ def test_every_overspeed_episode_of_a_day_is_long_enough_to_be_found(scenario: S
             > 50
         ]
         assert len(above) == 45 and above[-1] - above[0] == 44  # one unbroken run of 45 seconds
+
+
+def test_the_reported_speed_moves_a_little_and_the_bus_does_not(scenario: Scenario) -> None:
+    simulator = Simulator(scenario)
+    day = scenario.day_start_ms()
+    bus = scenario.buses[0]
+    speeds = set()
+    places = []
+    for second in range(6 * 3600 + 600, 6 * 3600 + 1500, 10):
+        state = simulator.state_at(bus, day + second * 1000)
+        places.append((state.lat, state.lon))
+        if state.speed_kmh > 0:
+            speeds.add(state.speed_kmh)
+    cruise = scenario.route(bus.route_id).cruise_kmh
+    assert len(speeds) > 5  # not one fixed number
+    assert all(0.88 * cruise - 0.1 <= s <= 1.12 * cruise + 0.1 for s in speeds)
+    # The same run again gives the same speeds and places: the wobble is not random.
+    again = [
+        simulator.state_at(bus, day + s * 1000) for s in range(6 * 3600 + 600, 6 * 3600 + 1500, 10)
+    ]
+    assert [(a.lat, a.lon) for a in again] == places

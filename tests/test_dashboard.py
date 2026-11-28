@@ -15,7 +15,7 @@ from contract_pulse.board import Board
 from contract_pulse.contract import Contract
 from contract_pulse.dashboard import feed_board
 from contract_pulse.engine import Engine
-from contract_pulse.events import Position, TripEvent
+from contract_pulse.events import MoneySummary, Position, TripEvent
 from contract_pulse.gate import Gate
 from contract_pulse.pipeline import LocalPipeline
 from contract_pulse.runner import run_simulator
@@ -291,6 +291,53 @@ def test_a_body_that_is_not_json_or_too_large_is_refused(
     assert web.post("/api/fault", content=b"{", headers=headers).status_code == 400
     assert web.post("/api/fault", content=b"[1]", headers=headers).status_code == 400
     assert web.post("/api/fault", content=b" " * 3000, headers=headers).status_code == 413
+    # A body that does not say its size is not read at all.
+    sent: list[dict[str, Any]] = []
+    web = client(Board(), contract, scenario, sent, TOKEN)
+    pieces = iter([b'{"route_id":"R3",', b'"count":5,"delay_s":420}'])
+    assert web.post("/api/fault", content=pieces, headers=headers).status_code == 413
+    assert sent == []
+
+
+def test_an_older_summary_does_not_take_the_place_of_a_newer_one(
+    contract: Contract, scenario: Scenario
+) -> None:
+    board = Board(scenario.utc_offset_minutes)
+    start = scenario.day_start_ms() + 6 * HOUR_MS
+
+    def summary(minute: int, total: int) -> MoneySummary:
+        return MoneySummary(
+            event_id=f"s{minute}", depot_id="D1", month="2026-11", as_of_ms=start + minute * 60_000,
+            monthly_fees_paise=1, total_paise=total,
+        )  # fmt: skip
+
+    for minute, total in ((0, 100), (20, 300), (7, 200)):  # the last one is older
+        board.apply(summary(minute, total))
+    shot = board.snapshot()
+    assert shot["summary"]["event_id"] == "s20"
+    assert [point[1] for point in shot["history"]] == [100, 300]
+
+
+def test_a_warned_bus_that_went_silent_is_counted_and_leaves_the_list(
+    contract: Contract, scenario: Scenario
+) -> None:
+    board = Board(scenario.utc_offset_minutes)
+    engine = Engine(contract, scenario)
+    start = scenario.day_start_ms() + 6 * HOUR_MS
+
+    def fact(kind: str) -> TripEvent:
+        return TripEvent(
+            event_id=f"T1:{kind}", kind=kind, trip_id="T1", bus_id="EB-001", route_id="R1",
+            depot_id="D1", scheduled_start_ms=start, deadline_ms=start + 300_000,
+            ts_ms=start + 120_000, on_time=None, delay_s=None, evidence="x",
+        )  # fmt: skip
+
+    for kind in ("start_at_risk", "start_unknown"):
+        for out in engine.on_trip_event(fact(kind)):
+            board.apply(out)
+    shot = board.snapshot()
+    assert (shot["today"]["warnings"], shot["today"]["no_data"]) == (1, 1)
+    assert shot["open_warnings"] == []
 
 
 def test_the_stream_sends_the_picture_only_when_it_changed(

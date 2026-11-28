@@ -1,4 +1,5 @@
 // Contract Pulse screen. Reads /api/meta once, then follows /api/stream.
+// The stream gives the whole picture first, then only the parts that changed.
 // Every value from the server is written with textContent or as an SVG
 // attribute, never as HTML.
 "use strict";
@@ -18,6 +19,10 @@ const rupees2 = new Intl.NumberFormat("en-IN", {
 const money = (paise) => (Math.abs(paise) >= 1_000_000 ? rupees0 : rupees2).format(paise / 100);
 
 let meta = null;
+const picture = {}; // the newest value of every part of the picture
+let lastMessageAt = 0; // when the stream last gave something, on the clock of this page
+let speedFrom = null; // [page time, simulated time] from where the speed is measured
+const whole = (n) => n.toLocaleString("en-IN");
 let project = null; // (lat, lon) -> [x, y] on the map
 const busDots = new Map();
 let shownEventIds = new Set();
@@ -117,7 +122,7 @@ function drawChart(history) {
   const caption = byId("chart-caption");
   chart.replaceChildren();
   if (history.length < 2) {
-    caption.textContent = "The line appears with the first trip results.";
+    caption.textContent = "The line appears a few minutes after the first results of the day.";
     return;
   }
   const [width, height] = [600, 240];
@@ -148,7 +153,7 @@ function drawChart(history) {
     ? `The money axis starts at ${rupees0.format(low / 100)}, not at zero, so the day's change can be seen.`
     : "The money axis starts at zero.";
   chart.setAttribute("aria-label",
-    `Line chart of the damages figure from ${clock(t0, false)} to ${clock(t1, false)}: ` +
+    `Line chart of the money at risk, all rules together, from ${clock(t0, false)} to ${clock(t1, false)}: ` +
     `${money(values[0])} at the start, ${money(values[values.length - 1])} now.`);
 }
 
@@ -165,9 +170,13 @@ function drawTape(tape, starts) {
   holder.setAttribute("aria-label",
     `The latest ${tape.length} trip starts in order. Today so far: ${starts.on_time} on time, ` +
     `${starts.saved} warned and then away in time, ${starts.late} late.`);
-  byId("tape-ontime").textContent = `On time: ${starts.on_time}`;
-  byId("tape-saved").textContent = `Warned, then left in time: ${starts.saved}`;
-  byId("tape-late").textContent = `Late: ${starts.late}`;
+  const total = starts.on_time + starts.saved + starts.late;
+  byId("tape-caption").textContent = total > tape.length
+    ? `The squares are the last ${tape.length} starts. The counts below are all ${whole(total)} starts of today.`
+    : "";
+  byId("tape-ontime").textContent = `On time today: ${whole(starts.on_time)}`;
+  byId("tape-saved").textContent = `Warned, then left in time: ${whole(starts.saved)}`;
+  byId("tape-late").textContent = `Late: ${whole(starts.late)}`;
 }
 
 // ---- The money figure, the four figures and the queue ----
@@ -200,9 +209,18 @@ function drawRules(summary) {
 }
 
 function drawMoney(kpi, summary) {
+  const best = summary && summary.best_total_paise != null ? summary.best_total_paise : null;
   if (summary) {
     byId("money-figure").textContent = rupees0.format(summary.total_paise / 100);
     drawRules(summary);
+    const avoid = byId("money-avoid");
+    avoid.hidden = best === null;
+    if (best !== null) {
+      const open = Math.max(0, summary.total_paise - best);
+      avoid.textContent =
+        `${rupees0.format(best / 100)} of it is fixed already for this month. ` +
+        `${rupees0.format(open / 100)} can still be avoided, if every trip left starts and arrives in time.`;
+    }
   }
   if (!kpi) return;
   if (!summary) byId("money-figure").textContent = rupees0.format(kpi.damages_paise / 100);
@@ -215,16 +233,21 @@ function drawMoney(kpi, summary) {
     `${kpi.trips_on_time.toLocaleString("en-IN")} of ${kpi.trips_due.toLocaleString("en-IN")} trips started on time.` +
     (kpi.capped ? " The damages have reached the cap of the contract." : "");
   byId("stat-next").textContent = money(kpi.late_trip_cost_paise);
-  byId("stat-best").textContent = rupees0.format(kpi.best_possible_damages_paise / 100);
+  byId("stat-best").textContent = rupees0.format((best ?? kpi.best_possible_damages_paise) / 100);
   byId("stat-best-note").textContent =
-    `${kpi.best_possible_pct}% if all ${kpi.trips_left.toLocaleString("en-IN")} trips left this month start on time`;
+    `All rules together. Start punctuality would be ${kpi.best_possible_pct}% ` +
+    `if all ${whole(kpi.trips_left)} trips left this month start on time.`;
 }
 
 function drawToday(today) {
   byId("stat-saved").textContent = money(today.saved_paise);
-  byId("stat-saved-note").textContent = `${today.saved} of ${today.warnings} warned buses left in time`;
+  const silent = today.no_data || 0;
+  byId("stat-saved-note").textContent =
+    `${whole(today.saved)} of ${whole(today.warnings)} warned buses left in time` +
+    (silent ? `; ${whole(silent)} sent no data at the deadline and got no result` : "");
   byId("stat-lost").textContent = money(today.loss_paise);
-  byId("stat-lost-note").textContent = `${today.late} late ${today.late === 1 ? "start" : "starts"}`;
+  byId("stat-lost-note").textContent =
+    `${whole(today.late)} late ${today.late === 1 ? "start" : "starts"}, each at its price against a start in time`;
 }
 
 function drawQueue(warnings, simTime) {
@@ -254,9 +277,14 @@ function drawQueue(warnings, simTime) {
 
 // ---- The table: every saved or late start, with its money ----
 
-const EVENT_WORDS = { saved: "Left in time after a warning", loss: "Late start", notice: "Late start" };
+const EVENT_WORDS = {
+  saved: "Left in time after a warning", loss: "Late start", notice: "Late start",
+  unknown: "No data at the deadline",
+};
 const RULE_WORDS = { overspeed: "Over the speed limit" };
-const EVENT_SWATCH = { saved: "swatch--saved", loss: "swatch--late", notice: "swatch--late" };
+const EVENT_SWATCH = {
+  saved: "swatch--saved", loss: "swatch--late", notice: "swatch--late", unknown: "swatch--parked",
+};
 
 function drawEvents(alerts) {
   const rows = alerts.filter((a) => a.severity in EVENT_WORDS).slice(0, 14);
@@ -274,15 +302,19 @@ function drawEvents(alerts) {
     const what = cell("", "", "events__what");
     const swatch = element("span", `swatch ${EVENT_SWATCH[alert.severity]}`);
     swatch.setAttribute("aria-hidden", "true");
-    what.append(swatch, document.createTextNode(RULE_WORDS[alert.rule_id] || EVENT_WORDS[alert.severity]));
+    what.append(swatch, document.createTextNode(what_word));
     const sign = alert.severity === "saved" ? "kept " : "+";
+    const amount = alert.severity === "unknown" ? "no result" : `${sign}${money(alert.money_at_risk_paise)}`;
+    const what_word = alert.severity === "unknown"
+      ? EVENT_WORDS.unknown
+      : RULE_WORDS[alert.rule_id] || EVENT_WORDS[alert.severity];
     row.append(
       cell("Time", clock(alert.ts_ms), "num"),
       what,
       cell("Bus", alert.bus_id, "events__bus"),
       cell("Route", alert.route_id),
       cell("Clause", alert.clause),
-      cell("Money", `${sign}${money(alert.money_at_risk_paise)}`, "num"),
+      cell("Money", amount, "num"),
       cell("", alert.action, "events__why"),
     );
     return row;
@@ -291,8 +323,48 @@ function drawEvents(alerts) {
   byId("events").hidden = rows.length === 0;
 }
 
+// ---- The pipeline strip: what this page took from the topics ----
+
+function drawPipeline(taken) {
+  if (!taken) return;
+  byId("pipe-positions").textContent = `${whole(taken.positions)} positions read by this page since it started`;
+  byId("pipe-facts").textContent =
+    `${whole(taken.trip_facts)} trip facts and ${whole(taken.data_windows)} data counts of 5 minutes in the topic`;
+  byId("pipe-money").textContent =
+    `${whole(taken.money_messages)} money messages, ${whole(taken.ledger_entries)} ledger entries, ${whole(taken.alerts)} alerts in the topics`;
+  const offsets = Object.entries(taken.engine_offsets || {});
+  byId("pipe-offsets").textContent = offsets.length
+    ? `The newest figures come from the engine at ${offsets.map(([p, o]) => `offset ${whole(o)} of partition ${p}`).join(" and ")} of trip_events`
+    : "";
+  const opening = meta.opening;
+  const window = taken.last_window
+    ? ` In the newest 5 minutes ${whole(taken.last_window[0])} of ${whole(taken.last_window[1])} bus-minutes had data.`
+    : "";
+  byId("pipe-note").textContent =
+    `The first month, ${opening.month}, did not begin with this stream: it opened with ${whole(opening.trips_due)} trips ` +
+    `already due, ${whole(opening.trips_on_time)} of them on time (synthetic opening figures). Every trip after that ` +
+    `was counted from the stream.${window}`;
+}
+
+function drawClockLabel(simTime) {
+  const now = performance.now();
+  // Measure from a fixed point. A jump of the simulated clock (the night) starts a new measure.
+  if (!speedFrom || simTime - speedFrom[1] > 3_600_000 || simTime < speedFrom[1]) {
+    speedFrom = [now, simTime];
+    return;
+  }
+  if (now - speedFrom[0] < 10_000) return;
+  const speed = (simTime - speedFrom[1]) / (now - speedFrom[0]);
+  byId("clock-label").textContent = speed > 1.5
+    ? `Depot time, simulated, ${Math.round(speed)} times faster than real time`
+    : "Depot time, simulated";
+  if (now - speedFrom[0] > 120_000) speedFrom = [now, simTime];
+}
+
 function render(snapshot) {
   byId("sim-clock").textContent = clock(snapshot.sim_time_ms);
+  drawClockLabel(snapshot.sim_time_ms);
+  drawPipeline(snapshot.pipeline);
   drawMoney(snapshot.kpi, snapshot.summary);
   drawToday(snapshot.today);
   drawQueue(snapshot.open_warnings, snapshot.sim_time_ms);
@@ -375,15 +447,30 @@ function follow() {
   };
   stream.onmessage = (message) => {
     try {
-      render(JSON.parse(message.data));
+      render(Object.assign(picture, JSON.parse(message.data)));
+      lastMessageAt = performance.now();
+      status.textContent = "Live, synthetic data";
+      status.dataset.state = "live";
+      error.hidden = true;
     } catch (problem) {
       console.error("could not show a snapshot", problem);
     }
   };
+  // The connection can be open and still give nothing. Do not call that live.
+  setInterval(() => {
+    const quiet = Math.round((performance.now() - lastMessageAt) / 1000);
+    if (lastMessageAt === 0 || quiet < 6) return;
+    status.textContent = "Waiting for data";
+    delete status.dataset.state;
+    error.textContent = `No new data for ${quiet} seconds. The figures below are the last ones received.`;
+    error.hidden = false;
+  }, 1000);
   stream.onerror = () => {
     // The browser tries again by itself; say so while it does.
     status.textContent = "Reconnecting";
     delete status.dataset.state;
+    error.textContent =
+      "The live stream stopped. The page is trying again; the figures below are the last ones received.";
     error.hidden = false;
   };
 }
@@ -407,7 +494,7 @@ async function start() {
   setUpControl();
   try {
     const first = await fetch(`${BASE}api/state`);
-    if (first.ok) render(await first.json());
+    if (first.ok) render(Object.assign(picture, await first.json()));
   } catch (problem) {
     console.error(problem);
   }

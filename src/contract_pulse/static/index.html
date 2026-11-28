@@ -15,7 +15,7 @@
   <div class="container bar__row">
     <a class="wordmark" href="" aria-label="Contract Pulse, reload">contract pulse</a>
     <p class="bar__depot" id="depot-name">Depot</p>
-    <p class="bar__clock"><span class="visually-hidden">Depot time </span><time id="sim-clock" class="num">--:--:--</time></p>
+    <p class="bar__clock"><span class="bar__clock-label" id="clock-label">Depot time, simulated</span> <time id="sim-clock" class="num">--:--:--</time></p>
     <p class="chip" id="stream-status" role="status">Connecting</p>
   </div>
 </header>
@@ -32,7 +32,11 @@
         <span class="visually-hidden">Waiting for the first figures</span>
       </p>
       <p class="money__line" id="money-line">Waiting for the first trip results of the day.</p>
+      <p class="money__avoid" id="money-avoid" hidden></p>
       <p class="money__rule" id="money-rule"></p>
+    </div>
+
+    <div class="detail">
       <table class="rules" id="rules" hidden>
         <caption class="visually-hidden">The money by contract rule</caption>
         <thead>
@@ -51,8 +55,8 @@
     <dl class="stats" id="stats">
       <div><dt>The next late start costs</dt><dd class="num" id="stat-next">&hellip;</dd></div>
       <div><dt>Best month end still possible</dt><dd class="num" id="stat-best">&hellip;</dd><dd class="stats__note" id="stat-best-note"></dd></div>
-      <div><dt>Kept today by acting on a warning</dt><dd class="num" id="stat-saved">&hellip;</dd><dd class="stats__note" id="stat-saved-note"></dd></div>
-      <div><dt>Added today by late starts</dt><dd class="num" id="stat-lost">&hellip;</dd><dd class="stats__note" id="stat-lost-note"></dd></div>
+      <div><dt>Kept today: warned buses that left in time</dt><dd class="num" id="stat-saved">&hellip;</dd><dd class="stats__note" id="stat-saved-note"></dd></div>
+      <div><dt>The cost of today&rsquo;s late starts</dt><dd class="num" id="stat-lost">&hellip;</dd><dd class="stats__note" id="stat-lost-note"></dd></div>
     </dl>
     </div>
 
@@ -76,11 +80,12 @@
     </div>
 
     <div class="panel" aria-labelledby="chart-title">
-      <h2 id="chart-title">Damages through the day</h2>
-      <svg class="chart" id="chart" role="img" aria-label="Line chart of the damages figure through the day" viewBox="0 0 600 240"></svg>
+      <h2 id="chart-title">The money at risk through the day</h2>
+      <svg class="chart" id="chart" role="img" aria-label="Line chart of the money at risk through the day" viewBox="0 0 600 240"></svg>
       <p class="caption" id="chart-caption">The line appears with the first trip result.</p>
 
       <h2 id="tape-title" class="panel__second">The latest starts, one square each</h2>
+      <p class="caption" id="tape-caption"></p>
       <div class="tape" id="tape" role="img" aria-label="The latest trip starts in order"></div>
       <ul class="legend" aria-label="Square key">
         <li><span class="swatch swatch--ontime" aria-hidden="true"></span><span id="tape-ontime">On time</span></li>
@@ -108,7 +113,33 @@
         <tbody id="events-body"></tbody>
       </table>
     </div>
-    <p class="events__empty" id="events-empty">No late start and no saved start yet today. Each one is listed here with the money it moved.</p>
+    <p class="events__empty" id="events-empty">No late start and no start in time after a warning yet today. Each one is listed here with its money.</p>
+  </section>
+
+  <section class="pipe" aria-labelledby="pipe-title">
+    <h2 id="pipe-title">The pipeline behind this screen</h2>
+    <p class="pipe__lede">Five blocks on Condense, joined only by Kafka topics. No block is told about a fault: every figure above is worked out from the location packets of the buses.</p>
+    <ol class="pipe__flow">
+      <li><b>Bus simulator</b><span class="pipe__kind">Input Connector</span><span>Writes the location packets of 100 synthetic buses to the topic <code>telemetry_raw</code>.</span></li>
+      <li><b>Gate</b><span class="pipe__kind">Transform</span><span>Checks every packet and writes the good ones to <code>telemetry_clean</code>.</span><span class="pipe__count num" id="pipe-positions"></span></li>
+      <li><b>Trip matcher</b><span class="pipe__kind">Transform</span><span>Turns positions into facts about planned trips, in <code>trip_events</code>.</span><span class="pipe__count num" id="pipe-facts"></span></li>
+      <li><b>Contract engine</b><span class="pipe__kind">Transform</span><span>Applies the contract file. Writes <code>money_state</code>, <code>money_ledger</code> and <code>alerts</code>.</span><span class="pipe__count num" id="pipe-money"></span></li>
+      <li><b>Dashboard</b><span class="pipe__kind">Output Connector</span><span>Reads those topics and serves this page. It keeps no data of its own.</span><span class="pipe__count num" id="pipe-offsets"></span></li>
+    </ol>
+    <p class="pipe__note" id="pipe-note"></p>
+  </section>
+
+  <section class="read" aria-labelledby="read-title">
+    <h2 id="read-title">How to read this screen</h2>
+    <dl class="read__list">
+      <div><dt>Late start</dt><dd>The bus was still at its first stop 5 minutes after the planned start. The contract allows these 5 minutes (clause 20.4.3).</dd></div>
+      <div><dt>At risk</dt><dd>The bus is still at its first stop 2 minutes after the planned start. The warning comes 3 minutes before the deadline.</dd></div>
+      <div><dt>Left in time after a warning</dt><dd>The positions show that the bus left before the deadline. They cannot show why it did.</dd></div>
+      <div><dt>Standby bus</dt><dd>A spare bus that the depot can send in place of the bus that is held up.</dd></div>
+      <div><dt>Late arrival</dt><dd>The bus was not at its last stop when 10% of the planned trip time, 15 minutes at most, had passed after the planned arrival.</dd></div>
+      <div><dt>No data is not a late bus</dt><dd>If a device was silent at the moment that matters, the trip gets no result. Silence counts in data availability, and only there.</dd></div>
+      <div><dt>Limits</dt><dd>All data is synthetic. Four rules of the contract are live. The simulated clock runs faster than real time, so a countdown of 3 minutes takes some seconds.</dd></div>
+    </dl>
   </section>
 
   <section class="control" aria-labelledby="control-title">
