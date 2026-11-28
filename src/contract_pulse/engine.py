@@ -20,9 +20,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from typing import Any
 
-from contract_pulse.contract import Contract, InfractionRule, PunctualityRule
+from contract_pulse.contract import Contract, DataRule, InfractionRule, PunctualityRule
 from contract_pulse.events import (
     Alert,
+    DataWindow,
     Event,
     KpiState,
     LedgerEntry,
@@ -30,7 +31,7 @@ from contract_pulse.events import (
     TripEvent,
 )
 from contract_pulse.scenario import Scenario, build_plan
-from contract_pulse.trips import ARRIVAL, AT_RISK, OVERSPEED, RESULT
+from contract_pulse.trips import ARRIVAL, AT_RISK, OVERSPEED, RESULT, UNKNOWN
 
 
 def _fraction(value: Decimal) -> Fraction:
@@ -154,6 +155,8 @@ class Engine:
         self._infractions: dict[tuple[str, str], int] = {}  # (depot, month) -> events
         self._arrivals: dict[tuple[str, str], _Counts] = {}
         self._summary_ms: dict[tuple[str, str], int] = {}  # time of the newest summary
+        self._data: dict[tuple[str, str], list[int]] = {}  # bus-minutes [expected, received]
+        self._silent_now: list[str] = []  # buses with no data in the newest window
 
     @property
     def monthly_fees_paise(self) -> int:
@@ -196,6 +199,9 @@ class Engine:
                     self._infractions.get(key, 0), state.counters.get("overspeed", 0)
                 )
                 self._summary_ms[key] = max(self._summary_ms.get(key, 0), state.as_of_ms)
+                expected = state.counters.get("data_expected", 0)
+                if expected > self._data.get(key, [0, 0])[0]:
+                    self._data[key] = [expected, state.counters.get("data_received", 0)]
             if not isinstance(state, KpiState | MoneySummary):
                 continue
             for partition, offset in state.source_offsets.items():
@@ -218,23 +224,39 @@ class Engine:
                 )
         self._offsets.update(self._restored)
 
-    def on_trip_event(self, event: TripEvent, source: tuple[int, int] | None = None) -> list[Event]:
-        """Take one trip fact. A fact seen before changes nothing (safe on replay).
+    def on_fact(
+        self, fact: TripEvent | DataWindow, source: tuple[int, int] | None = None
+    ) -> list[Event]:
+        """Take one fact of the trip matcher stage, of either kind."""
+        if isinstance(fact, DataWindow):
+            return self.on_data_window(fact, source)
+        return self.on_trip_event(fact, source)
+
+    def _is_new(self, event_id: str, source: tuple[int, int] | None) -> bool:
+        """Is this fact new? One seen before changes nothing (safe on replay).
 
         `source` is (partition, offset) of the fact in the input topic, when known.
         """
         if source is not None:
             partition, offset = source
             if offset <= self._restored.get(partition, -1):
-                return []  # counted before the restart
+                return False  # counted before the restart
             self._offsets[partition] = max(self._offsets.get(partition, -1), offset)
-        if event.event_id in self._seen:
+        if event_id in self._seen:
+            return False
+        self._seen.add(event_id)
+        return True
+
+    def on_trip_event(self, event: TripEvent, source: tuple[int, int] | None = None) -> list[Event]:
+        """Take one trip fact. `source` is its place in the input topic, when known."""
+        if not self._is_new(event.event_id, source):
             return []
-        self._seen.add(event.event_id)
         if event.kind == AT_RISK:
             return [self._at_risk_alert(event)]
         if event.kind == RESULT and event.on_time is not None:
             return self._on_result(event, event.on_time)
+        if event.kind == UNKNOWN:
+            return [self._no_data_alert(event)]
         arrival_rule = self._contract.arrival_punctuality
         if event.kind == ARRIVAL and event.on_time is not None and arrival_rule is not None:
             return self._on_arrival(event, event.on_time, arrival_rule)
@@ -334,17 +356,119 @@ class Engine:
                 }
             )
             total += charged
+        data_rule = self._contract.data_availability
+        expected, received = self._data_counts(depot_id, month)
+        if data_rule is not None:
+            deducted = self._data_money(data_rule, expected, received)
+            items.append(
+                {
+                    "id": data_rule.rule_id,
+                    "title": data_rule.title,
+                    "clause": data_rule.clause,
+                    "value": (
+                        f"{_pct_text(Fraction(100 * received, expected))}%"
+                        if expected
+                        else "no data yet"
+                    ),
+                    "target": f"{data_rule.guaranteed_pct}% or more",
+                    "money_paise": deducted,
+                    "capped": False,
+                    "note": self._data_note(data_rule, expected, received),
+                }
+            )
+            total += deducted
         return MoneySummary(
-            event_id=f"{depot_id}:{month}:summary:{counts.due}:{events}:{arrival_due}",
+            event_id=f"{depot_id}:{month}:summary:{counts.due}:{events}:{arrival_due}:{expected}",
             depot_id=depot_id,
             month=month,
             as_of_ms=ts_ms,
             monthly_fees_paise=self._fees_paise,
             total_paise=total,
             items=items,
-            counters={"overspeed": events},
+            counters={"overspeed": events, "data_expected": expected, "data_received": received},
             source_offsets={str(p): o for p, o in sorted(self._offsets.items())},
         )
+
+    def _data_counts(self, depot_id: str, month: str) -> list[int]:
+        """Bus-minutes [expected, received] of a month, from its opening figures on."""
+        key = (depot_id, month)
+        if key not in self._data:
+            opening = self._scenario.month
+            first = month == self._first_month
+            self._data[key] = [
+                opening.opening_data_expected if first else 0,
+                opening.opening_data_received if first else 0,
+            ]
+        return self._data[key]
+
+    def _data_money(self, rule: DataRule, expected: int, received: int) -> int:
+        """The deduction if the month closed now: a fixed share of the fees, or nothing."""
+        if expected <= 0 or Fraction(100 * received, expected) >= _fraction(rule.guaranteed_pct):
+            return 0
+        return _paise(Fraction(self._fees_paise) * _fraction(rule.deduction_pct_of_fees) / 100)
+
+    def _data_note(self, rule: DataRule, expected: int, received: int) -> str:
+        """How far the month is from the level, in hours of silent buses, and who is silent."""
+        if expected <= 0:
+            return ""
+        level = _fraction(rule.guaranteed_pct)
+        if Fraction(100 * received, expected) >= level:
+            # Silent bus-minutes that still fit: received / (expected + s) >= level / 100.
+            spare = int(Fraction(100 * received) / level - expected)
+            note = (
+                f"Data availability: {spare // 60:,} bus-hours of silence are left before "
+                f"{rule.deduction_pct_of_fees}% of the Monthly Fees is deducted."
+            )
+        else:
+            # Bus-minutes with full data that bring the month back to the level.
+            needed = (level * expected - 100 * received) / (100 - level)
+            note = (
+                f"Data availability is below the level. {int(needed) // 60 + 1:,} bus-hours "
+                "with full data bring it back."
+            )
+        if self._silent_now:
+            note += f" Silent in the last window: {', '.join(self._silent_now)}."
+        return note
+
+    def on_data_window(
+        self, window: DataWindow, source: tuple[int, int] | None = None
+    ) -> list[Event]:
+        """Take the data count of one window. The deduction is a step: all or nothing."""
+        rule = self._contract.data_availability
+        if not self._is_new(window.event_id, source) or rule is None:
+            return []
+        month = self._scenario.month_key(window.start_ms)
+        counts = self._data_counts(window.depot_id, month)
+        before = self._data_money(rule, counts[0], counts[1])
+        counts[0] += window.expected
+        counts[1] += window.received
+        after = self._data_money(rule, counts[0], counts[1])
+        self._silent_now = list(window.silent_buses)
+        out: list[Event] = []
+        if after != before:
+            now_pct = _pct_text(Fraction(100 * counts[1], counts[0]))
+            side = "below" if after else "back at or above"
+            out.append(
+                LedgerEntry(
+                    event_id=f"{window.event_id}:ledger",
+                    depot_id=window.depot_id,
+                    month=month,
+                    kpi_id=rule.rule_id,
+                    clause=rule.clause,
+                    ts_ms=window.end_ms,
+                    delta_paise=after - before,
+                    damages_paise=after,
+                    cause_event_id=window.event_id,
+                    trip_id="",
+                    bus_id="",
+                    explain=(
+                        f"{rule.title} of the month is now {now_pct}%, {side} the level of "
+                        f"{rule.guaranteed_pct}% ({rule.clause})."
+                    ),
+                )
+            )
+        out.append(self._summary(window.depot_id, month, window.end_ms))
+        return out
 
     def _arrival_counts(self, depot_id: str, month: str, rule: PunctualityRule) -> _Counts:
         key = (depot_id, month)
@@ -517,6 +641,26 @@ class Engine:
                 f"Get the bus out within {left_s} seconds, or send the standby bus. "
                 "After the deadline this trip counts as a late start."
             ),
+            trip_id=event.trip_id,
+            bus_id=event.bus_id,
+            route_id=event.route_id,
+            clause=self._rule.clause,
+            rule_id=self._rule.kpi_id,
+            cause_event_id=event.event_id,
+        )
+
+    def _no_data_alert(self, event: TripEvent) -> Alert:
+        """A warned bus went silent: the warning ends with no result and no money."""
+        self._warned.pop(event.trip_id, None)
+        return Alert(
+            event_id=f"{event.event_id}:alert",
+            severity="unknown",
+            depot_id=event.depot_id,
+            ts_ms=event.ts_ms,
+            title=f"Bus {event.bus_id} sent no data at the start deadline. The trip gets no result",
+            money_at_risk_paise=0,
+            deadline_ms=None,
+            action="Check the device of the bus. Its silence counts in data availability.",
             trip_id=event.trip_id,
             bus_id=event.bus_id,
             route_id=event.route_id,

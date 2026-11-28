@@ -10,11 +10,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from contract_pulse.availability import DataWatch
 from contract_pulse.config import Settings, Topics
 from contract_pulse.contract import Contract
 from contract_pulse.engine import Engine
 from contract_pulse.events import (
     Alert,
+    DataWindow,
     Event,
     KpiState,
     LedgerEntry,
@@ -83,6 +85,16 @@ def overspeed_settings(contract: Contract) -> dict[str, Any]:
     return settings
 
 
+def data_watch(contract: Contract, scenario: Scenario) -> DataWatch | None:
+    """The watch for data availability, if the contract has that rule."""
+    rule = contract.data_availability
+    if rule is None:
+        return None
+    return DataWatch(
+        scenario.depot_id, (bus.bus_id for bus in scenario.buses), window_s=rule.window_s
+    )
+
+
 def gate_stage(scenario: Scenario, topics: Topics) -> Stage:
     gate = Gate(scenario)
 
@@ -105,16 +117,24 @@ def trips_stage(contract: Contract, scenario: Scenario, topics: Topics, *, lanes
         **overspeed_settings(contract),
     )
     feeder = PlanFeeder(scenario, matcher)
+    watch = data_watch(contract, scenario)
 
     def handle(message: Message) -> list[Message]:
         event = _read(message, Position)
         if event is None:
             return []
         feeder.reach(event.ts_ms)
-        return [
+        out = [
             Message(topics.trip_events, fact.trip_id, fact.to_json())
             for fact in matcher.on_position(event, message.partition)
         ]
+        if watch is not None:
+            watch.on_position(event)
+            out.extend(
+                Message(topics.trip_events, window.depot_id, window.to_json())
+                for window in watch.close(matcher.watermark_ms)
+            )
+        return out
 
     return Stage("trips", topics.clean, handle)
 
@@ -135,12 +155,15 @@ def engine_stage(
     engine.restore(restore_from or [])
 
     def handle(message: Message) -> list[Message]:
-        event = _read(message, TripEvent)
-        if event is None:
+        try:
+            event = from_json(message.value)
+        except ValueError:
             return []
+        if not isinstance(event, TripEvent | DataWindow):
+            return []  # anything else is skipped, not trusted
         out: list[Message] = []
         source = (message.partition, message.offset) if message.offset >= 0 else None
-        for written in engine.on_trip_event(event, source):
+        for written in engine.on_fact(event, source):
             if isinstance(written, KpiState):
                 key = f"{written.depot_id}:{written.month}:{written.kpi_id}"
                 out.append(Message(topics.money_state, key, written.to_json()))

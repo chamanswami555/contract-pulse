@@ -15,6 +15,7 @@ from contract_pulse.contract import Contract
 from contract_pulse.engine import Engine
 from contract_pulse.events import (
     Alert,
+    DataWindow,
     Event,
     KpiState,
     LedgerEntry,
@@ -26,7 +27,7 @@ from contract_pulse.events import (
 from contract_pulse.gate import Gate
 from contract_pulse.scenario import Scenario
 from contract_pulse.simulator import Simulator
-from contract_pulse.stages import PlanFeeder, overspeed_settings
+from contract_pulse.stages import PlanFeeder, data_watch, overspeed_settings
 from contract_pulse.trips import TripMatcher
 
 
@@ -39,6 +40,8 @@ class RunResult:
     ledger: list[LedgerEntry] = field(default_factory=list)
     alerts: list[Alert] = field(default_factory=list)
     summaries: list[MoneySummary] = field(default_factory=list)
+    data_windows: list[DataWindow] = field(default_factory=list)
+    facts: list[TripEvent | DataWindow] = field(default_factory=list)  # in the order written
 
     def states_of(self, kpi_id: str) -> list[KpiState]:
         """The states of one rule, oldest first."""
@@ -57,6 +60,7 @@ class LocalPipeline:
             **overspeed_settings(contract),
         )
         self.feeder = PlanFeeder(scenario, self.matcher)
+        self.watch = data_watch(contract, scenario)
         self.engine = Engine(contract, scenario)
         self.result = RunResult()
 
@@ -69,10 +73,17 @@ class LocalPipeline:
             return checked, [], []
         self.feeder.reach(checked.ts_ms)
         facts = self.matcher.on_position(checked)
+        self.result.trip_events.extend(facts)
+        windows: list[DataWindow] = []
+        if self.watch is not None:
+            self.watch.on_position(checked)
+            windows = self.watch.close(self.matcher.watermark_ms)
+            self.result.data_windows.extend(windows)
         written: list[Event] = []
-        for fact in facts:
-            self.result.trip_events.append(fact)
-            for out in self.engine.on_trip_event(fact):
+        both: list[TripEvent | DataWindow] = [*facts, *windows]
+        for fact in both:
+            self.result.facts.append(fact)
+            for out in self.engine.on_fact(fact):
                 written.append(out)
                 if isinstance(out, KpiState):
                     self.result.kpi_states.append(out)

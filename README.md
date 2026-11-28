@@ -28,13 +28,13 @@ of the PM E-DRIVE scheme (concession agreement, Article 20 and Schedule S).
 | Start punctuality, clause 20.4 | 90% of trips must start on time, with 5 minutes of relaxation. Every 1% below costs 1% of the Monthly Fees. | live |
 | Overspeeding, Schedule S, Table E | A category E infraction: Rs 3,000 for each event. The infractions of category E have no cap. | live |
 | Arrival punctuality, clause 20.4 | 80% of trips must arrive on time. The relaxation is 10% of the trip time, 15 minutes at most. Every 1% below costs 1% of the Monthly Fees. | live |
-| Data availability, Schedule S | Below 98% in a month costs 1% of the Monthly Fees, not capped. | not built yet |
+| Data availability, Schedule S, part 3 | Below 98% for the fleet in a month: 1% of the Monthly Fees is deducted, with no cap. | live |
 
 The rules are data, not code. They live in one file,
 [`contracts/ebus-gcc.toml`](contracts/ebus-gcc.toml). Another contract is
 another file.
 
-Two points of clause 20.4.5 need care, and the contract file states how the
+Three points of the text need care, and the contract file states how the
 engine reads them:
 
 - The clause says "for every 1% reduction" and does not say what a part of a
@@ -46,6 +46,11 @@ engine reads them:
   stream. So the engine charges both, under the one cap of 10% of the Monthly
   Fees for all indicators, and the screen says how much the finding would
   take off.
+- Schedule S does not say how data availability is measured. This project
+  measures bus-minutes: of the minutes in which the stream was alive, the
+  share in which a bus sent at least one valid packet. The screen shows how
+  many bus-hours of silence are left before the deduction, and which buses
+  are silent now.
 
 ## How it works
 
@@ -70,7 +75,7 @@ flowchart LR
 |---|---|
 | Bus simulator | Makes the location packets of a synthetic fleet that follows a deployment plan. A fault changes what a bus does; it never writes a result. |
 | Gate | Checks every packet (frame, checksum, field ranges, known device, duplicate). A bad packet leaves with a reason code. |
-| Trip matcher | Finds, from positions alone, whether each planned trip started and arrived inside its relaxation, and whether a bus stayed above the speed limit. |
+| Trip matcher | Finds, from positions alone, whether each planned trip started and arrived inside its relaxation, and whether a bus stayed above the speed limit. Counts how much of the fleet's data arrived. |
 | Contract engine | Applies the contract file. Writes the state of each rule, a ledger entry for every change of money, and alerts. |
 | Dashboard | Folds the output topics into one picture and serves the screen. It can put a fault into the demo through the control topic. |
 
@@ -85,10 +90,12 @@ All five blocks are one container image. The variable `CP_ROLE` chooses the role
 - **Two partitions.** The stream "has reached" a moment only when every
   partition of the input topic has reached it. A reader that catches up on one
   partition first does not count a bus of the other partition as late.
-- **No data is not a late bus.** A start is judged only if the bus was seen at
-  or before the planned start. An arrival is counted late only if the bus was
-  seen after the deadline, away from the last stop. A bus that went silent
-  gets no result.
+- **No data is not a late bus.** A late result needs unbroken data. If a
+  device was silent for more than a minute at a moment that matters, nobody
+  saw what the bus did: the trip gets no warning and no result, on time or
+  late. Silence is charged by its own rule, data availability, and only
+  there. A bus that is seen leaving or arriving in time is on time, whatever
+  came before.
 - **At least once, and safe to repeat.** Outputs are flushed before the input
   position is saved. Every message has an id that is the same on a repeat, and
   every reader drops an id it has seen.
@@ -155,10 +162,11 @@ No real address and no secret is in this repository. See
 - Day 0 has a scripted fault: a blocked depot gate holds back 12 buses of two
   routes between 06:10 and 06:40. Nine start late. Three leave in time after
   the warning, and the screen shows the money they kept.
-- Later days get late starts, slow trips and overspeed episodes by a fixed
-  rule from the trip id. A slow trip arrives late, and it can make the next
-  start of the same bus late too. The generator jumps over the night, so the
-  screen is alive at any hour.
+- Later days get late starts, slow trips, overspeed episodes and silent
+  devices by a fixed rule from the trip id or the bus. A slow trip arrives
+  late, and it can make the next start of the same bus late too. On half of
+  the bus-days a device is silent for 8 to 30 minutes. The generator jumps
+  over the night, so the screen is alive at any hour.
 - On the screen, "Put a fault into the demo" holds back the next buses of a
   route. The pipeline is not told; it finds the late starts from the positions.
 
@@ -173,8 +181,13 @@ scripts/smoke.sh <env-file> 60 <run>    # four blocks against a real broker
 
 ## Limits
 
-- Three of the contract's rules are live. Trip frequency, data availability
-  and the other infractions are not built.
+- Four of the contract's rules are live. Trip frequency, the other
+  indicators and the other infractions are not built.
+- Data availability is measured on location packets only. The contract also
+  lists vehicle health data (battery, charging, doors), which this stream
+  does not carry.
+- A minute in which no bus at all sent data is not measured: it is taken as
+  a fault of the link, not of the buses.
 - The big figures and the warnings of the screen are about start punctuality.
   Arrival punctuality and overspeeding are in the rules table and the ledger.
 - The synthetic month meets the arrival guarantee, so the case "both rules

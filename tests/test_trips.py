@@ -78,9 +78,12 @@ def test_leaving_exactly_at_the_end_of_the_relaxation_is_on_time() -> None:
 
 def test_leaving_one_second_after_the_relaxation_is_late() -> None:
     m = matcher([trip(1, "B1", START)], lateness_s=0)
-    events = feed(m, [position("B1", 0, AT_STOP, 0), position("B1", 301, AWAY, 22)])
-    assert kinds(events) == [("T1", "start_result", False)]
-    assert events[0].delay_s == 301
+    waiting = [position("B1", s, AT_STOP, 0) for s in range(0, 300, 30)]
+    events = feed(m, [*waiting, position("B1", 301, AWAY, 22)])
+    assert ("T1", "start_result", False) in kinds(events)
+    assert ("T1", "start_result", True) not in kinds(events)
+    result = next(e for e in events if e.kind == "start_result")
+    assert (result.delay_s, result.evidence) == (301, "departed")
 
 
 def test_a_bus_that_stays_is_warned_then_counted_late_then_seen_leaving() -> None:
@@ -219,3 +222,83 @@ def test_a_bus_seen_at_the_stop_just_before_the_start_is_judged() -> None:
     m = TripMatcher([trip(1, "B1", START)], relaxation_s=300, warn_after_s=120)
     events = feed(m, [position("B1", -10, AT_STOP, 0), position("B1", 7, AWAY, 22)])
     assert kinds(events) == [("T1", "start_result", True)]
+
+
+# ---- No data is not a late bus: silence around the start ----
+
+
+def clock(until_s: int) -> list[Position]:
+    """Another bus keeps sending, so the time of the stream goes on."""
+    return [position("B0", s, AT_STOP, 0) for s in range(0, until_s + 1, 10)]
+
+
+def test_a_bus_that_goes_silent_at_the_stop_gets_no_warning_and_no_result() -> None:
+    m = matcher([trip(1, "B1", START)])
+    events = feed(m, [position("B1", -30, AT_STOP, 0), position("B1", 30, AT_STOP, 0), *clock(600)])
+    assert events == []
+    # It is on the road when it sends again. Nobody saw when it left.
+    assert feed(m, [position("B1", 610, AWAY, 22), position("B1", 620, AWAY, 22)]) == []
+
+
+def test_a_bus_seen_leaving_late_after_a_silence_gets_no_result() -> None:
+    m = matcher([trip(1, "B1", START)], lateness_s=0)
+    seen = [position("B1", s, AT_STOP, 0) for s in range(-30, 100, 10)]
+    # Silent from 1:30 on. At 5:10 it is on the road: it left at some moment in between.
+    events = feed(m, [*seen, position("B1", 310, AWAY, 22)])
+    assert kinds(events) == []
+
+
+def test_a_bus_seen_leaving_in_time_after_a_silence_is_on_time() -> None:
+    m = matcher([trip(1, "B1", START)])
+    events = feed(m, [position("B1", -30, AT_STOP, 0), position("B1", 200, AWAY, 22)])
+    assert kinds(events) == [("T1", "start_result", True)]
+
+
+def test_a_bus_back_at_the_stop_after_a_silence_is_warned_and_can_be_late() -> None:
+    m = matcher([trip(1, "B1", START)])
+    before = [position("B1", -30, AT_STOP, 0), position("B1", 30, AT_STOP, 0)]
+    back = [position("B1", s, AT_STOP, 0) for s in range(200, 400, 10)]
+    events = feed(m, [*before, *clock(190), *back])
+    # No warning at 2:00, when it was silent. One at the next look after it came back.
+    assert kinds(events) == [("T1", "start_at_risk", None), ("T1", "start_result", False)]
+    assert events[0].ts_ms == START + 210_000
+    assert events[1].evidence == "window_closed"
+
+
+def test_a_warned_bus_that_goes_silent_gets_a_closing_fact_and_no_result() -> None:
+    m = matcher([trip(1, "B1", START)])
+    waiting = [position("B1", s, AT_STOP, 0) for s in range(-30, 150, 10)]
+    events = feed(m, [*waiting, *clock(400)])
+    assert kinds(events) == [("T1", "start_at_risk", None), ("T1", "start_unknown", None)]
+    assert events[1].evidence == "no_data"
+
+
+def test_after_a_start_that_was_set_aside_the_next_trip_of_the_bus_is_matched() -> None:
+    back_trip = Trip(
+        "T2", "B1", "R1", "D1", False,
+        START + 3_600_000, START + 6_000_000, FAR, ORIGIN,
+    )  # fmt: skip
+    m = matcher([trip(1, "B1", START), back_trip])
+    feed(m, [position("B1", -30, AT_STOP, 0), *clock(600)])  # silent at its first start
+    at_far = (FAR.lat, FAR.lon)
+    second = [position("B1", 3600 + s, at_far, 0) for s in range(-60, 30, 10)]
+    events = feed(m, [*second, position("B1", 3640, AWAY, 22)])
+    assert kinds(events) == [("T2", "start_result", True)]
+
+
+def test_a_bus_seen_at_the_stop_after_the_deadline_is_late_whatever_comes_next() -> None:
+    m = matcher([trip(1, "B1", START)])  # results wait 30 seconds for late packets
+    waiting = [position("B1", s, AT_STOP, 0) for s in range(-30, 311, 10)]
+    # Still at the stop at 5:10. Then silent, and on the road at 8:00.
+    events = feed(m, [*waiting, position("B1", 480, AWAY, 22)])
+    assert ("T1", "start_result", False) in kinds(events)
+    result = next(e for e in events if e.kind == "start_result")
+    assert (result.evidence, result.delay_s) == ("departed", 480)
+
+
+def test_a_bus_silent_through_the_whole_watch_and_then_on_the_road_gets_no_result() -> None:
+    m = matcher([trip(1, "B1", START)])
+    # Seen long before the start, away from its stop. Silent until 5:10. Then on the road.
+    after = [position("B1", s, AWAY, 22) for s in range(310, 400, 10)]
+    events = feed(m, [position("B1", -200, AWAY, 0), *clock(300), *after])
+    assert events == []

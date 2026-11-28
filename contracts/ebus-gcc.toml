@@ -57,3 +57,14 @@ amount_paise = 300000               # Rs 3,000 for each infraction of category E
 limit_kmh = 50.0                    # demo value: the real limit is the one the authority notifies
 min_seconds = 20                    # our own setting: above the limit for this long counts as one event
 capped = false                      # Schedule S: the infractions of tables E, F and G have no cap
+
+[[deductibles]]
+id = "data_availability"
+clause = "Schedule S, part 3"
+title = "Data Availability"
+guaranteed_pct = 98.0               # below this level in a month ...
+deduction_pct_of_fees = 1.0         # ... 1% of the Monthly Fees is deducted, with no cap
+window_s = 300                      # our own setting: the fleet is measured in windows of 5 minutes
+# The text does not say how the percentage is measured. Our measure is in
+# bus-minutes: of the minutes in which the stream was alive, the share in
+# which a bus sent at least one valid packet (src/contract_pulse/availability.py).

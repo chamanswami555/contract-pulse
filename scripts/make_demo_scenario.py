@@ -40,6 +40,12 @@ OVERSPEED_SHARE = 0.02
 DAILY_SLOW_SHARE = 0.06
 # Before the simulated day, arrivals were a little above the guaranteed 80%.
 OPENING_ARRIVALS_ON_TIME_SHARE = 0.823
+# Later days: on this share of the bus-days the device of the bus is silent for a while.
+DAILY_SILENT_SHARE = 0.5
+# Before the simulated day: 27 days of about 16.5 service hours, in bus-minutes,
+# with data availability a little above the 98% of the contract.
+OPENING_DATA_BUS_MINUTES = BUSES * 27 * 990
+OPENING_DATA_SHARE = 0.982
 LATE_DELAY_S = 420  # 7 minutes: after the relaxation of 5 minutes
 SAVED_DELAY_S = 200  # warned at 2 minutes, leaves before the relaxation ends
 
@@ -90,6 +96,8 @@ def body(month: tuple[int, int, int], faults: list[tuple[str, int]]) -> str:
         f"opening_trips_due = {month[1]}",
         f"opening_trips_on_time = {month[2]}",
         f"opening_arrivals_on_time = {math.ceil(month[1] * OPENING_ARRIVALS_ON_TIME_SHARE)}",
+        f"opening_data_expected = {OPENING_DATA_BUS_MINUTES}",
+        f"opening_data_received = {math.ceil(OPENING_DATA_BUS_MINUTES * OPENING_DATA_SHARE)}",
         "",
         "# From the second day on, a fixed share of the trips starts late (see the simulator).",
         "[daily_faults]",
@@ -97,6 +105,7 @@ def body(month: tuple[int, int, int], faults: list[tuple[str, int]]) -> str:
         f"saved_share = {DAILY_SAVED_SHARE}",
         f"overspeed_share = {OVERSPEED_SHARE}",
         f"slow_share = {DAILY_SLOW_SHARE}",
+        f"silent_share = {DAILY_SILENT_SHARE}",
     ]
     for number in range(ROUTES):
         lines += [

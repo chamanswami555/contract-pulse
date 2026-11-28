@@ -99,6 +99,8 @@ class MonthOpening:
     opening_trips_due: int
     opening_trips_on_time: int
     opening_arrivals_on_time: int = 0
+    opening_data_expected: int = 0  # bus-minutes, for data availability
+    opening_data_received: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +122,7 @@ class Scenario:
     daily_saved_share: float = 0.0
     overspeed_share: float = 0.0
     daily_slow_share: float = 0.0
+    daily_silent_share: float = 0.0
 
     def route(self, route_id: str) -> Route:
         for route in self.routes:
@@ -239,7 +242,15 @@ def parse_scenario(data: dict[str, Any]) -> Scenario:
         opening_trips_due=_need(month, "opening_trips_due", int, "month"),
         opening_trips_on_time=_need(month, "opening_trips_on_time", int, "month"),
         opening_arrivals_on_time=month.get("opening_arrivals_on_time", 0),
+        opening_data_expected=month.get("opening_data_expected", 0),
+        opening_data_received=month.get("opening_data_received", 0),
     )
+    if (
+        type(opening.opening_data_expected) is not int
+        or type(opening.opening_data_received) is not int
+        or not 0 <= opening.opening_data_received <= opening.opening_data_expected
+    ):
+        raise ScenarioError("month: data received must be between 0 and the data expected")
     if (
         type(opening.opening_arrivals_on_time) is not int
         or not 0 <= opening.opening_arrivals_on_time <= opening.opening_trips_due
@@ -297,6 +308,7 @@ def parse_scenario(data: dict[str, Any]) -> Scenario:
         daily_saved_share=_share(daily, "saved_share"),
         overspeed_share=_share(daily, "overspeed_share"),
         daily_slow_share=_share(daily, "slow_share"),
+        daily_silent_share=_share(daily, "silent_share"),
     )
 
 

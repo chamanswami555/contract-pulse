@@ -194,9 +194,9 @@ function drawRules(summary) {
     return row;
   }));
   byId("rules").hidden = false;
-  const noted = summary.items.find((item) => item.note);
-  byId("rules-note").textContent = noted ? noted.note : "";
-  byId("rules-note").hidden = !noted;
+  const notes = summary.items.filter((item) => item.note).map((item) => element("p", "", item.note));
+  byId("rules-note").replaceChildren(...notes);
+  byId("rules-note").hidden = notes.length === 0;
 }
 
 function drawMoney(kpi, summary) {

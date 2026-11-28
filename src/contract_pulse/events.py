@@ -174,9 +174,36 @@ class MoneySummary(Event):
     source_offsets: dict[str, int] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, slots=True)
+class DataWindow(Event):
+    """How much of the fleet's data arrived in one window of time.
+
+    `expected` and `received` are bus-minutes (see availability.py).
+    `silent_buses` sent nothing in the whole window; the list is cut short.
+    """
+
+    TYPE: ClassVar[str] = "data_window"
+    event_id: str
+    depot_id: str
+    start_ms: int
+    end_ms: int
+    expected: int
+    received: int
+    silent_buses: list[str] = field(default_factory=list)
+
+
 _TYPES: dict[str, type[Event]] = {
     cls.TYPE: cls
-    for cls in (Position, Rejected, TripEvent, KpiState, LedgerEntry, Alert, MoneySummary)
+    for cls in (
+        Position,
+        Rejected,
+        TripEvent,
+        DataWindow,
+        KpiState,
+        LedgerEntry,
+        Alert,
+        MoneySummary,
+    )
 }
 
 

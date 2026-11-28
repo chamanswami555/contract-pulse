@@ -99,6 +99,7 @@ h2 { font-size: var(--text-lg); font-weight: 600; letter-spacing: var(--tracking
 .rules td { white-space: nowrap; }
 .rules td:first-child { font-weight: 600; }
 .rules__note { margin-top: var(--space-xs); color: var(--color-ink-2); font-size: var(--text-sm); max-width: 60ch; }
+.rules__note p + p { margin-top: var(--space-2xs); }
 
 /* Four figures that compare */
 .stats { margin: var(--space-lg) 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--space-lg); border-top: var(--rule-hair) solid var(--color-rule); padding-top: var(--space-lg); }

@@ -61,6 +61,18 @@ class InfractionRule:
 
 
 @dataclass(frozen=True, slots=True)
+class DataRule:
+    """A fixed share of the fees, deducted when too little of the fleet's data arrived."""
+
+    rule_id: str
+    clause: str
+    title: str
+    guaranteed_pct: Decimal
+    deduction_pct_of_fees: Decimal
+    window_s: int
+
+
+@dataclass(frozen=True, slots=True)
 class Contract:
     contract_id: str
     title: str
@@ -72,6 +84,7 @@ class Contract:
     infractions_cap_pct: Decimal = Decimal(5)
     arrival_punctuality: PunctualityRule | None = None
     overspeed: InfractionRule | None = None
+    data_availability: DataRule | None = None
 
 
 def _need(table: dict[str, Any], key: str, kind: type | tuple[type, ...], where: str) -> Any:
@@ -149,6 +162,30 @@ def _overspeed(infractions: object) -> InfractionRule | None:
     return None
 
 
+def _data_availability(deductibles: object) -> DataRule | None:
+    if not isinstance(deductibles, list):
+        raise ContractError("contract: 'deductibles' must be a list")
+    for table in deductibles:
+        if not isinstance(table, dict) or table.get("id") != "data_availability":
+            continue
+        where = "deductible data_availability"
+        window_s = _positive_int(table, "window_s", where)
+        if window_s % 60:
+            raise ContractError(f"{where}: 'window_s' must be a whole number of minutes")
+        guaranteed = _pct(table, "guaranteed_pct", where)
+        if not Decimal(0) < guaranteed < Decimal(100):
+            raise ContractError(f"{where}: 'guaranteed_pct' must be above 0 and below 100")
+        return DataRule(
+            rule_id="data_availability",
+            clause=_need(table, "clause", str, where),
+            title=_need(table, "title", str, where),
+            guaranteed_pct=guaranteed,
+            deduction_pct_of_fees=_pct(table, "deduction_pct_of_fees", where),
+            window_s=window_s,
+        )
+    return None
+
+
 def parse_contract(data: dict[str, Any]) -> Contract:
     fees_table = _need(data, "fees", dict, "contract")
     caps_table = _need(data, "caps", dict, "contract")
@@ -194,6 +231,7 @@ def parse_contract(data: dict[str, Any]) -> Contract:
         infractions_cap_pct=_pct(caps_table, "infractions_pct", "caps"),
         overspeed=_overspeed(data.get("infractions", [])),
         arrival_punctuality=_arrival(by_id.get("arrival_punctuality")),
+        data_availability=_data_availability(data.get("deductibles", [])),
     )
 
 

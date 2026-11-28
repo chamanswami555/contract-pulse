@@ -55,7 +55,8 @@ def test_topics_carry_the_same_result_as_the_direct_pipeline(
     direct = LocalPipeline(contract, scenario).run(
         day + int(5.9 * HOUR_MS), day + int(7.0 * HOUR_MS)
     )
-    assert [m.value for m in log[topics.trip_events]] == [e.to_json() for e in direct.trip_events]
+    assert [m.value for m in log[topics.trip_events]] == [e.to_json() for e in direct.facts]
+    assert direct.data_windows and len(direct.facts) > len(direct.trip_events)
     money = [m.value for m in log[topics.money_state]]
     assert [v for v in money if '"type":"kpi_state"' in v] == [
         s.to_json() for s in direct.kpi_states

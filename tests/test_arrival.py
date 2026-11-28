@@ -249,7 +249,7 @@ def test_start_and_arrival_are_both_charged_under_one_cap(
     assert notes["start_punctuality"] == ""
     assert "clause 20.4.5" in notes["arrival_punctuality"]
     assert f"{rupees(start_money)} less" in notes["arrival_punctuality"]
-    assert not any(i["capped"] for i in summary.items)
+    assert [i["capped"] for i in summary.items[:2]] == [False, False]
 
     # Together above the cap of clause 20.10: the total stops at the cap, for both rules.
     summary, arrival_money = summary_with(due * 72 // 100)
@@ -261,7 +261,7 @@ def test_start_and_arrival_are_both_charged_under_one_cap(
     # Only the start rule below its level: nothing to note.
     summary, arrival_money = summary_with(due * 85 // 100)
     assert arrival_money == 0 and summary.total_paise == start_money
-    assert all(i["note"] == "" for i in summary.items)
+    assert [i["note"] for i in summary.items[:2]] == ["", ""]
 
 
 def test_arrival_counts_continue_after_a_restart(contract: Contract, scenario: Scenario) -> None:

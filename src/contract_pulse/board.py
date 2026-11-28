@@ -181,6 +181,9 @@ class Board:
             self._saved_paise += alert.money_at_risk_paise
             self._open_warnings.pop(alert.trip_id, None)
             self._bus_flag.pop(alert.bus_id, None)
+        elif alert.severity == "unknown":  # the warned bus went silent: no result
+            self._open_warnings.pop(alert.trip_id, None)
+            self._bus_flag.pop(alert.bus_id, None)
         elif alert.severity in ("loss", "notice") and alert.rule_id == "overspeed":
             self._infractions += 1
             self._infraction_paise += alert.money_at_risk_paise

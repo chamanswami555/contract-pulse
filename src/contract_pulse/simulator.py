@@ -62,6 +62,24 @@ def slow_stretch(trip_id: str, share: float) -> float:
     return 1.20 + 0.15 * (draw / share)
 
 
+def silent_spell(
+    bus_id: str, day: int, share: float, opens_ms: int, closes_ms: int
+) -> tuple[int, int] | None:
+    """The span of a later day in which the device of a bus sends nothing, if any.
+
+    Chosen from the bus and the day alone. `share` is the share of bus-days
+    with one spell. A spell lasts 8 to 30 minutes.
+    """
+    name = f"{bus_id}:{day}".encode("ascii")
+    draw = zlib.crc32(b"silent:" + name) / 2**32
+    if draw >= share:
+        return None
+    length_ms = int((8 + 22 * draw / share) * 60_000)
+    place = zlib.crc32(b"silent-at:" + name) / 2**32
+    start_ms = opens_ms + int(place * max(0, closes_ms - opens_ms - length_ms))
+    return start_ms, start_ms + length_ms
+
+
 def actual_times(
     trips: list[Trip],
     route: Route,
@@ -177,6 +195,7 @@ class Simulator:
         self._day_start_ms = scenario.day_start_ms()
         self._delays: dict[str, int] = {}
         self._stretches: dict[str, float] = {}
+        self._silent: dict[tuple[str, int], tuple[int, int]] = {}  # (bus, day) -> spell
         self._days: dict[int, list[Trip]] = {}
         self._trips_by_bus: dict[str, list[Trip]] = {bus.bus_id: [] for bus in scenario.buses}
         self._bus_by_trip: dict[str, str] = {}
@@ -217,6 +236,12 @@ class Simulator:
                         self._stretches[trip.trip_id] = stretch
             for bus in self.scenario.buses:
                 self._recompute(bus.bus_id)
+                if index > 0:
+                    spell = silent_spell(
+                        bus.bus_id, index, self.scenario.daily_silent_share, *self._window(index)
+                    )
+                    if spell is not None:
+                        self._silent[(bus.bus_id, index)] = spell
 
     def _phase_s(self, bus: Bus) -> int:
         """Buses report at different seconds, so packets do not come in bursts."""
@@ -346,7 +371,11 @@ class Simulator:
         last_s = -(-(to_ms - self._day_start_ms) // 1000)
         for second in range(first_s, last_s):
             ts_ms = self._day_start_ms + second * 1000
+            day = self.scenario.day_index(ts_ms)
             for bus in self._by_phase.get(second % interval, ()):
+                spell = self._silent.get((bus.bus_id, day))
+                if spell is not None and spell[0] <= ts_ms < spell[1]:
+                    continue  # the device is silent
                 state = self.state_at(bus, ts_ms)
                 packet = LocationPacket(
                     vendor="SYNTH",
