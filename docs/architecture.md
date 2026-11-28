@@ -262,10 +262,30 @@ synthetic.
 | Data availability | Schedule S, part 3 | of the minutes with a live stream, the bus-minutes with at least one valid packet | 1% of the Monthly Fees when the month is below 98%, no cap |
 
 Start and arrival punctuality together stop at 10% of the Monthly Fees, the
-cap for all indicators. Where the text needs a reading (a part of a percent,
-start and arrival both below their level, how availability is measured), the
-contract file and the [README](../README.md) say which reading the engine
-takes.
+cap for all indicators.
+
+Three points of the text need a reading. The contract file states the one
+the engine takes:
+
+- The clause says "for every 1% reduction" and does not say what a part of a
+  percent costs. The file has a switch: `step_mode` is `pro_rata` or
+  `full_percent`.
+- Start and arrival punctuality are each charged, under the one cap. If the
+  Authority finds that the late arrivals are a direct result of the late
+  starts, it charges only one of the two. That is a finding of the
+  Authority, not a fact in the stream. The screen says how much it would
+  take off.
+- Schedule S does not say how data availability is measured. This project
+  counts bus-minutes: of the minutes in which the stream was alive, the
+  share in which a bus sent at least one valid packet.
+
+The demo data comes from
+[`scenarios/demo-depot.toml`](../scenarios/demo-depot.toml), which
+[`scripts/make_demo_scenario.py`](../scripts/make_demo_scenario.py) writes.
+The same scenario always gives the same stream. Day 0 has a scripted fault:
+a blocked depot gate holds back 12 buses of two routes between 06:10 and
+06:40. Later days get late starts, slow trips, overspeed episodes and silent
+devices by a fixed rule from the trip id or the bus.
 
 ## 8. Security
 
