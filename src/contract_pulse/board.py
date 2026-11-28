@@ -8,11 +8,12 @@ topics again and shows the same picture: the topics are the store.
 from __future__ import annotations
 
 import threading
-from collections import deque
+from collections import Counter, deque
 from typing import Any
 
 from contract_pulse.events import (
     Alert,
+    DataWindow,
     Event,
     KpiState,
     LedgerEntry,
@@ -21,12 +22,13 @@ from contract_pulse.events import (
     TripEvent,
 )
 
-MAX_ALERTS = 60
+MAX_ALERTS = 30
 MAX_TAPE = 180
 DAY_MS = 86_400_000
 MAX_LEDGER = 40
-MAX_HISTORY = 1500
-HISTORY_BUCKET_MS = 60_000
+# One point of the day's chart for each five minutes: about 220 points for a day of service.
+MAX_HISTORY = 400
+HISTORY_BUCKET_MS = 300_000
 # A warning leaves the list this long after its deadline, also when no result came for it.
 WARNING_GRACE_MS = 120_000
 
@@ -48,7 +50,10 @@ class Board:
         self._kpi: KpiState | None = None
         self._alerts: deque[Alert] = deque(maxlen=MAX_ALERTS)
         self._ledger: deque[LedgerEntry] = deque(maxlen=MAX_LEDGER)
-        self._history: deque[tuple[int, int, str]] = deque(maxlen=MAX_HISTORY)
+        self._history: deque[tuple[int, int]] = deque(maxlen=MAX_HISTORY)  # (time, total)
+        self._counts: Counter[str] = Counter()  # messages taken, by kind
+        self._last_window: DataWindow | None = None
+        self._no_data = 0
         self._open_warnings: dict[str, Alert] = {}
         self._bus_flag: dict[str, str] = {}
         self._buses: dict[str, Position] = {}
@@ -84,10 +89,13 @@ class Board:
             elif isinstance(event, TripEvent):
                 self._on_trip_event(event)
             elif isinstance(event, MoneySummary):
-                if self._summary is None or event.as_of_ms >= self._summary.as_of_ms:
-                    self._summary = event
+                self._on_summary(event)
+            elif isinstance(event, DataWindow):
+                if self._last_window is None or event.end_ms >= self._last_window.end_ms:
+                    self._last_window = event
             else:
                 return
+            self._counts[event.TYPE] += 1
             self._version += 1
 
     def _enter_day(self, ts_ms: int) -> bool:
@@ -106,7 +114,7 @@ class Board:
             self._starts = {"o": 0, "s": 0, "l": 0}
             self._open_warnings.clear()
             self._ledger_sum_paise = 0
-            self._warnings = self._saved = self._late = 0
+            self._warnings = self._saved = self._late = self._no_data = 0
             self._saved_paise = self._loss_paise = 0
             self._infractions = self._infraction_paise = 0
         return True
@@ -147,10 +155,17 @@ class Board:
             return
         self._kpi = state
         self._sim_time_ms = max(self._sim_time_ms, state.as_of_ms)
-        if not self._enter_day(state.as_of_ms):
+        self._enter_day(state.as_of_ms)
+
+    def _on_summary(self, summary: MoneySummary) -> None:
+        """Keep the newest summary, and one point of it for the chart of the day."""
+        if self._summary is not None and summary.as_of_ms < self._summary.as_of_ms:
             return
-        bucket = state.as_of_ms // HISTORY_BUCKET_MS
-        point = (state.as_of_ms, state.damages_paise, state.value_pct)
+        self._summary = summary
+        if not self._enter_day(summary.as_of_ms):
+            return
+        point = (summary.as_of_ms, summary.total_paise)
+        bucket = summary.as_of_ms // HISTORY_BUCKET_MS
         if self._history and self._history[-1][0] // HISTORY_BUCKET_MS == bucket:
             self._history[-1] = point
         else:
@@ -184,6 +199,7 @@ class Board:
             self._open_warnings.pop(alert.trip_id, None)
             self._bus_flag.pop(alert.bus_id, None)
         elif alert.severity == "unknown":  # the warned bus went silent: no result
+            self._no_data += 1
             self._open_warnings.pop(alert.trip_id, None)
             self._bus_flag.pop(alert.bus_id, None)
         elif alert.severity in ("loss", "notice") and alert.rule_id == "overspeed":
@@ -208,6 +224,11 @@ class Board:
                 if self._bus_flag.get(alert.bus_id) == "at_risk":
                     del self._bus_flag[alert.bus_id]
 
+    def ledger(self) -> list[dict[str, Any]]:
+        """The newest money changes of the day, each with its clause and its cause."""
+        with self._lock:
+            return [entry.to_dict() for entry in self._ledger]
+
     def snapshot(self) -> dict[str, Any]:
         """Everything the screen shows, as plain JSON data."""
         with self._lock:
@@ -222,6 +243,7 @@ class Board:
                     "saved": self._saved,
                     "saved_paise": self._saved_paise,
                     "late": self._late,
+                    "no_data": self._no_data,
                     "loss_paise": self._loss_paise,
                     "infractions": self._infractions,
                     "infraction_paise": self._infraction_paise,
@@ -234,7 +256,20 @@ class Board:
                     )
                 ],
                 "alerts": [alert.to_dict() for alert in self._alerts],
-                "ledger": [entry.to_dict() for entry in self._ledger],
+                "pipeline": {
+                    "positions": self._counts[Position.TYPE],
+                    "trip_facts": self._counts[TripEvent.TYPE],
+                    "data_windows": self._counts[DataWindow.TYPE],
+                    "money_messages": self._counts[KpiState.TYPE] + self._counts[MoneySummary.TYPE],
+                    "ledger_entries": self._counts[LedgerEntry.TYPE],
+                    "alerts": self._counts[Alert.TYPE],
+                    "engine_offsets": self._summary.source_offsets if self._summary else {},
+                    "last_window": (
+                        [self._last_window.received, self._last_window.expected]
+                        if self._last_window
+                        else None
+                    ),
+                },
                 "history": [list(point) for point in self._history],
                 "tape": "".join(self._tape),
                 "starts": {

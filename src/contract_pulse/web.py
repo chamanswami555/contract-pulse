@@ -53,6 +53,37 @@ SECURITY_HEADERS = {
 Publish = Callable[[dict[str, Any]], None]
 
 
+class Picture:
+    """The picture of the board as JSON text, one text for each part.
+
+    It is made once for each version of the board, however many viewers
+    there are. A viewer gets only the parts that changed since the
+    message before, so a second of the stream is a few kilobytes.
+    """
+
+    def __init__(self, board: Board) -> None:
+        self._board = board
+        self._version = -1
+        self._parts: dict[str, str] = {}
+
+    def parts(self) -> tuple[int, dict[str, str]]:
+        if self._board.version != self._version:
+            snapshot = self._board.snapshot()
+            self._version = snapshot["version"]
+            self._parts = {
+                key: json.dumps(value, separators=(",", ":")) for key, value in snapshot.items()
+            }
+        return self._version, self._parts
+
+    def full(self) -> str:
+        return join_parts(self.parts()[1])
+
+
+def join_parts(parts: dict[str, str]) -> str:
+    """One JSON object from parts that are JSON text already."""
+    return "{" + ",".join(f'"{key}":{text}' for key, text in parts.items()) + "}"
+
+
 class _SecurityHeaders:
     """Adds the security headers to every HTTP response (plain ASGI, safe for streams)."""
 
@@ -87,6 +118,12 @@ def meta(contract: Contract, scenario: Scenario, *, can_control: bool) -> dict[s
             "utc_offset_minutes": scenario.utc_offset_minutes,
         },
         "monthly_fees_paise": contract.fees.monthly_fees_paise(len(scenario.buses)),
+        # The month did not begin with the stream: these figures were there before it.
+        "opening": {
+            "month": scenario.month_key(scenario.day_start_ms()),
+            "trips_due": scenario.month.opening_trips_due,
+            "trips_on_time": scenario.month.opening_trips_on_time,
+        },
         "rule": {
             "kpi_id": rule.kpi_id,
             "title": rule.title,
@@ -136,21 +173,23 @@ def build_page() -> tuple[str, str]:
 
 
 async def sse_events(
-    board: Board,
+    picture: Picture,
     is_disconnected: Callable[[], Awaitable[bool]],
     *,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> AsyncIterator[str]:
-    """Server-sent events: the whole picture, each time it has changed."""
+    """Server-sent events: first the whole picture, then the parts that changed."""
     sent_version = -1
+    sent: dict[str, str] = {}
     last_write = clock()
     while not await is_disconnected():
-        if board.version != sent_version:
-            snapshot = board.snapshot()
-            sent_version = snapshot["version"]
+        version, parts = picture.parts()
+        if version != sent_version:
+            changed = {key: text for key, text in parts.items() if sent.get(key) != text}
+            sent_version, sent = version, parts
             last_write = clock()
-            yield f"data: {json.dumps(snapshot, separators=(',', ':'))}\n\n"
+            yield f"data: {join_parts(changed)}\n\n"
         elif clock() - last_write >= STREAM_HEARTBEAT_S:
             last_write = clock()
             yield ": keep-alive\n\n"
@@ -170,6 +209,7 @@ def create_app(
     static_meta = meta(contract, scenario, can_control=can_control)
     last_fault = {"at": 0.0}
     page, page_policy = build_page()
+    picture = Picture(board)
 
     async def index(_request: Request) -> Response:
         return HTMLResponse(page, headers={"Content-Security-Policy": page_policy})
@@ -178,11 +218,14 @@ def create_app(
         return JSONResponse(static_meta)
 
     async def get_state(_request: Request) -> Response:
-        return JSONResponse(board.snapshot())
+        return Response(picture.full(), media_type="application/json")
+
+    async def get_ledger(_request: Request) -> Response:
+        return JSONResponse(board.ledger())
 
     async def stream(request: Request) -> Response:
         return StreamingResponse(
-            sse_events(board, request.is_disconnected),
+            sse_events(picture, request.is_disconnected),
             media_type="text/event-stream",
             headers={"X-Accel-Buffering": "no"},
         )
@@ -196,9 +239,15 @@ def create_app(
         given = request.headers.get("x-control-token", "")
         if not hmac.compare_digest(given.encode(), control_token.encode()):
             return JSONResponse({"error": "wrong or missing control token"}, status_code=401)
-        body = await request.body()
-        if len(body) > MAX_BODY_BYTES:
+        # The size is checked before the body is read, and again while it is read.
+        declared = request.headers.get("content-length", "")
+        if not declared.isdigit() or int(declared) > MAX_BODY_BYTES:
             return JSONResponse({"error": "request too large"}, status_code=413)
+        body = b""
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_BODY_BYTES:
+                return JSONResponse({"error": "request too large"}, status_code=413)
         try:
             data = json.loads(body)
         except ValueError:
@@ -231,6 +280,7 @@ def create_app(
             Route("/healthz", health),
             Route("/api/meta", get_meta),
             Route("/api/state", get_state),
+            Route("/api/ledger", get_ledger),
             Route("/api/stream", stream),
             Route("/api/fault", post_fault, methods=["POST"]),
             Mount("/static", StaticFiles(directory=STATIC_DIR), name="static"),

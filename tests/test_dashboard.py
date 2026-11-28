@@ -22,7 +22,7 @@ from contract_pulse.runner import run_simulator
 from contract_pulse.scenario import Scenario
 from contract_pulse.simulator import Simulator
 from contract_pulse.stages import Message
-from contract_pulse.web import create_app, sse_events
+from contract_pulse.web import Picture, create_app, sse_events
 
 HOUR_MS = 3_600_000
 TOKEN = "a-test-token-of-24-chars"
@@ -40,8 +40,8 @@ def morning_board(contract: Contract, scenario: Scenario) -> tuple[Board, LocalP
         board.apply(positions.process(line))
         for out in pipeline.feed(line):
             board.apply(out)
-    for trip_event in pipeline.result.trip_events:
-        board.apply(trip_event)
+    for fact in pipeline.result.facts:  # the trip facts and the data windows
+        board.apply(fact)
     return board, pipeline
 
 
@@ -79,8 +79,19 @@ def test_the_board_shows_what_the_pipeline_wrote(
     assert shot["today"]["ledger_sum_paise"] == sum(e.delta_paise for e in result.ledger)
     assert shot["open_warnings"] == []  # every warning ended as saved or late
     assert len(shot["buses"]) == len(scenario.buses)
-    assert shot["history"][-1][1] == final.damages_paise
-    assert all(entry["delta_paise"] > 0 for entry in shot["ledger"])
+    # The chart follows the total of all rules, one point for each five minutes.
+    assert shot["history"][-1][1] == result.summaries[-1].total_paise
+    times = [point[0] for point in shot["history"]]
+    assert times == sorted(times) and len({t // 300_000 for t in times}) == len(times)
+    assert "ledger" not in shot  # the ledger has its own route
+    assert all(entry["delta_paise"] > 0 for entry in board.ledger())
+    # What the board took from the pipeline, by kind.
+    taken = shot["pipeline"]
+    assert taken["trip_facts"] == len(result.trip_events)
+    assert taken["data_windows"] == len(result.data_windows) > 0
+    assert taken["money_messages"] == len(result.kpi_states) + len(result.summaries)
+    assert taken["last_window"] == [500, 500]
+    assert shot["today"]["no_data"] == 0
 
     # One mark for each start, in order: o on time, s saved, l late.
     results = [e for e in result.trip_events if e.kind == "start_result"]
@@ -209,6 +220,10 @@ def test_read_routes_and_security_headers(
     assert state.status_code == 200
     assert state.json()["today"]["warnings"] == 12
     assert web.get("/healthz").json() == {"ok": True}
+    ledger = web.get("/api/ledger").json()
+    assert ledger and {"clause", "explain", "delta_paise", "cause_event_id"} <= set(ledger[0])
+    opening = meta.json()["opening"]
+    assert (opening["month"], opening["trips_due"]) == ("2026-11", scenario.month.opening_trips_due)
     page = web.get("/")
     assert page.status_code == 200
     assert "text/html" in page.headers["content-type"]
@@ -291,14 +306,60 @@ def test_the_stream_sends_the_picture_only_when_it_changed(
     async def no_sleep(_seconds: float) -> None:
         return None
 
+    picture = Picture(board)
+
     async def collect() -> list[str]:
-        return [chunk async for chunk in sse_events(board, is_disconnected, sleep=no_sleep)]
+        return [chunk async for chunk in sse_events(picture, is_disconnected, sleep=no_sleep)]
 
     chunks = asyncio.run(collect())
     assert len(chunks) == 1  # three loops, one picture: nothing changed in between
     assert chunks[0].startswith("data: ") and chunks[0].endswith("\n\n")
     final = pipeline.result.states_of("start_punctuality")[-1]
-    assert json.loads(chunks[0][6:])["kpi"]["trips_due"] == final.trips_due
+    first = json.loads(chunks[0][6:])
+    assert first["kpi"]["trips_due"] == final.trips_due
+    assert set(first) == set(board.snapshot())  # the first message is the whole picture
+
+
+def test_after_the_first_message_a_viewer_gets_only_the_parts_that_changed(
+    morning: tuple[Board, LocalPipeline], scenario: Scenario
+) -> None:
+    board, _ = morning
+    picture = Picture(board)
+    bus = scenario.buses[0]
+    loops = {"done": 0}
+
+    async def is_disconnected() -> bool:
+        return loops["done"] >= 2
+
+    async def one_bus_moves(_seconds: float) -> None:
+        loops["done"] += 1
+        ts_ms = board.snapshot()["sim_time_ms"] + 10_000
+        board.apply(
+            Position(
+                event_id=f"p:{ts_ms}",
+                bus_id=bus.bus_id,
+                imei=bus.imei,
+                ts_ms=ts_ms,
+                lat=12.9,
+                lon=77.6,
+                speed_kmh=20.0,
+                heading_deg=0.0,
+                ignition=True,
+                fix=True,
+                live=True,
+                seq=0,
+            )
+        )
+
+    async def collect() -> list[str]:
+        return [c async for c in sse_events(picture, is_disconnected, sleep=one_bus_moves)]
+
+    whole, change = (json.loads(chunk[6:]) for chunk in asyncio.run(collect()))
+    assert set(change) == {"version", "sim_time_ms", "buses", "pipeline"}
+    assert len(json.dumps(change)) < len(json.dumps(whole)) // 4
+    # The text of the picture is made once for a version, for every viewer.
+    assert picture.parts()[1] is picture.parts()[1]
+    assert json.loads(picture.full()) == board.snapshot()
 
 
 def test_a_command_delays_the_next_starts_of_one_route(scenario: Scenario) -> None:
