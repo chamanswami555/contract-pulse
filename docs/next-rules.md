@@ -1,0 +1,50 @@
+# What comes next
+
+Four rules of the contract are live. This page lists what the same pipeline
+can track next. **Nothing on this page is built.** Every clause number and
+amount is from the public tender (the Gross Cost Contract for electric buses
+of the PM E-DRIVE scheme, Article 20 and Schedule S).
+
+## 1. More rules from the same stream
+
+These need no new data. The positions and the timetable are enough.
+
+| Rule | Tender | What the tender charges | How the stream would show it |
+|---|---|---|---|
+| Trip frequency | clause 20.5 | 94% of the scheduled trips must be completed. Every 1% below costs 1% of the Monthly Fees. | The trip matcher already knows each trip that started and arrived. A trip of the plan that no bus ran is a missed trip. |
+| Bus kilometres frequency | clause 20.5 | 94% of the scheduled kilometres must be run. Every 1% below costs 1% of the Monthly Fees. | The distance of each bus, from its positions, against the plan. |
+| Operational availability | clause 20.3 | 95% of the buses must be available at the start of a shift. Below that: 50 to 70 bus kilometres for each bus that is not available, for each shift. | The bus is at its turn-out place at the scheduled time, or it is not. |
+| Late out of a bus | Schedule S, Table A, item 16 | Rs 100 when a bus is more than 15 minutes late at turn out. | The same check as availability, with a time limit. |
+| A trip that is not in the schedule | Schedule S, Table C, item 8 | Rs 1,000 | A bus runs a route at a time for which the plan has no trip. |
+| Loss of kilometres | Schedule S, Table C, item 12 | Rs 1,000 when a breakdown or an accident costs more than 5% of the scheduled kilometres of a bus on a day. | Kilometres run against kilometres planned, for each bus and day. |
+
+Each one is a new rule in the contract file and a new kind of fact from the
+trip matcher. The gate, the topics and the screen stay as they are.
+
+## 2. Rules that need more signals from the bus
+
+The telematics unit of a bus can send more than its position. With these
+signals in the packet, the same pipeline could track:
+
+| Rule | Tender | What the tender charges | Signal that is needed |
+|---|---|---|---|
+| Reliability | clause 20.2 | Breakdowns for each 10,000 km must be 0.5 or less. Every 0.1 above costs 0.1% of the Monthly Fees. | A breakdown event: a fault signal of the vehicle, or a report from the depot. |
+| Not stopping at a bus stop | Schedule S, Table A, item 11 | Rs 100 | The door signal, or a packet more often than every 10 seconds. A short stop can fall between two packets. |
+| Air conditioning defective on the route | Schedule S, Table C, item 13 | Rs 1,000 | The state of the air conditioning. |
+| Tampering with on-board equipment | Schedule S, Table C, item 9 | Rs 1,000 | The tamper alarm of the device. |
+
+## 3. What a data stream cannot see
+
+Many items of the infraction tables are found by an inspector: a damaged
+seat, a missing fire extinguisher, a dent, a light that does not work, the
+conduct of a driver, a red signal. A vehicle stream does not show them. A
+depot learns of them from the notices of the Authority. They are outside
+this project.
+
+## 4. The warning on a phone
+
+Today the warning is on the screen. The contract engine already writes each
+warning to the `alerts` topic, with the bus, the deadline, the price and the
+action. One more block, an Output Connector, could read that topic and send
+each warning to the phone of the depot manager. The five blocks that run
+today would not change.

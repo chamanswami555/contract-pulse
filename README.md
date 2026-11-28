@@ -72,12 +72,23 @@ uv run contract-pulse preview    # the screen on http://127.0.0.1:8080/
 - It runs live on Condense. It was updated two times while it ran, and no
   trip was counted twice.
 
+## What comes next
+
+Not built, but the same stream can carry it. From the same public tender:
+trip frequency (94% of the scheduled trips, 1% of the fees for every 1%
+below), bus availability at the start of a shift (95%), trips that are not in
+the schedule, and the warning on the phone of the depot manager. The full
+list, with clause numbers, is in [What comes next](docs/next-rules.md).
+
 ## Read more
 
 1. [How it works, block by block](docs/architecture.md): the design, the
    rules, the checks and the limits.
 2. [A real depot](docs/real-depot.md): what it needs to run this on real buses.
-3. [Run it on Condense](docs/run-on-condense.md): the steps and the variables.
+3. [Run it on Condense](docs/run-on-condense.md): the running pipeline, the
+   steps and the variables.
+4. [What comes next](docs/next-rules.md): more rules of the contract that the
+   same pipeline can track.
 
 ## Limits
 
