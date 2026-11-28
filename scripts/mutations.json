@@ -1,0 +1,440 @@
+[
+ {
+  "name": "a late packet opens a closed window again",
+  "file": "availability.py",
+  "old": "        if position.bus_id not in self._fleet or position.ts_ms < self._closed_ms:\n",
+  "new": "        if position.bus_id not in self._fleet:\n"
+ },
+ {
+  "name": "a stranger is counted",
+  "file": "availability.py",
+  "old": "        if position.bus_id not in self._fleet or position.ts_ms < self._closed_ms:\n",
+  "new": "        if position.ts_ms < self._closed_ms:\n"
+ },
+ {
+  "name": "edge minutes are measured",
+  "file": "availability.py",
+  "old": "            if minute - 1 in self._alive and minute + 1 in self._alive:\n",
+  "new": "            if minute in self._alive:\n"
+ },
+ {
+  "name": "expected bus-minutes wrong",
+  "file": "availability.py",
+  "old": "                    expected=len(self._fleet) * len(minutes),\n",
+  "new": "                    expected=len(self._fleet),\n"
+ },
+ {
+  "name": "silent list wrong",
+  "file": "availability.py",
+  "old": "            silent = sorted(self._fleet.difference(*minutes))\n",
+  "new": "            silent = sorted(self._fleet)\n"
+ },
+ {
+  "name": "a warned bus that went silent is not counted",
+  "file": "board.py",
+  "old": "            self._no_data += 1\n",
+  "new": "            self._no_data += 0\n"
+ },
+ {
+  "name": "a warning leaves the list at once",
+  "file": "board.py",
+  "old": "            if deadline_ms + WARNING_GRACE_MS < self._sim_time_ms:\n",
+  "new": "            if deadline_ms < self._sim_time_ms:\n"
+ },
+ {
+  "name": "an old warning stays in the list",
+  "file": "board.py",
+  "old": "            self._drop_old_warnings()\n",
+  "new": "            pass\n"
+ },
+ {
+  "name": "board: an arrival state takes the big figures",
+  "file": "board.py",
+  "old": "        if state.kpi_id != \"start_punctuality\":\n",
+  "new": "        if state.kpi_id == \"\":\n"
+ },
+ {
+  "name": "board: month ignored in the order",
+  "file": "board.py",
+  "old": "    return (state.month, state.trips_due)\n",
+  "new": "    return (\"\", state.trips_due)\n"
+ },
+ {
+  "name": "the bus keeps its at-risk mark",
+  "file": "board.py",
+  "old": "                if self._bus_flag.get(alert.bus_id) == \"at_risk\":\n",
+  "new": "                if self._bus_flag.get(alert.bus_id) == \"\":\n"
+ },
+ {
+  "name": "the chart gets a point for every message",
+  "file": "board.py",
+  "old": "        if self._history and self._history[-1][0] // HISTORY_BUCKET_MS == bucket:\n",
+  "new": "        if self._history and self._history[-1][0] // HISTORY_BUCKET_MS == -1:\n"
+ },
+ {
+  "name": "the chart takes every summary, also an older one",
+  "file": "board.py",
+  "old": "        if self._summary is not None and summary.as_of_ms < self._summary.as_of_ms:\n",
+  "new": "        if self._summary is not None and summary.as_of_ms < 0:\n"
+ },
+ {
+  "name": "the data windows are not counted",
+  "file": "board.py",
+  "old": "            self._counts[event.TYPE] += 1\n",
+  "new": "            self._counts[event.TYPE] += 0\n"
+ },
+ {
+  "name": "the epoch setting does not reach the simulator",
+  "file": "cli.py",
+  "old": "        \"epoch_s\": settings.sim_epoch_s,\n",
+  "new": "        \"epoch_s\": None,\n"
+ },
+ {
+  "name": "the start setting does not reach the simulator",
+  "file": "cli.py",
+  "old": "        \"start_ms\": _clock_ms(scenario, settings.sim_start),\n",
+  "new": "        \"start_ms\": _clock_ms(scenario, \"05:55\"),\n"
+ },
+ {
+  "name": "a restarted engine forgets the ids of the facts it skips",
+  "file": "engine.py",
+  "old": "                self._seen.add(event_id)\n                return False\n",
+  "new": "                return False\n"
+ },
+ {
+  "name": "a settled trip gets a warning",
+  "file": "engine.py",
+  "old": "            if any(event_id in self._seen for event_id in settled):\n",
+  "new": "            if any(event_id in () for event_id in settled):\n"
+ },
+ {
+  "name": "arrival of a new month keeps the opening",
+  "file": "engine.py",
+  "old": "                if month == self._first_month and opening.opening_arrivals_on_time\n",
+  "new": "                if opening.opening_arrivals_on_time\n"
+ },
+ {
+  "name": "arrival opening figures of the month lost",
+  "file": "engine.py",
+  "old": "                (opening.opening_trips_due, opening.opening_arrivals_on_time)\n",
+  "new": "                (opening.opening_trips_due, opening.opening_trips_due)\n"
+ },
+ {
+  "name": "capped category loses its cap",
+  "file": "engine.py",
+  "old": "        if not rule.capped:\n",
+  "new": "        if rule.capped or True:\n"
+ },
+ {
+  "name": "category without a cap is capped",
+  "file": "engine.py",
+  "old": "        if not rule.capped:\n",
+  "new": "        if rule.capped and False:\n"
+ },
+ {
+  "name": "data of a new month keeps the opening",
+  "file": "engine.py",
+  "old": "                opening.opening_data_expected if first else 0,\n",
+  "new": "                opening.opening_data_expected,\n"
+ },
+ {
+  "name": "deduction is not the share in the contract file",
+  "file": "engine.py",
+  "old": "        return _paise(Fraction(self._fees_paise) * _fraction(rule.deduction_pct_of_fees) / 100)\n",
+  "new": "        return _paise(Fraction(self._fees_paise) * _fraction(rule.deduction_pct_of_fees) / 50)\n"
+ },
+ {
+  "name": "deduction not in the total",
+  "file": "engine.py",
+  "old": "            total += deducted\n",
+  "new": "            total += 0\n"
+ },
+ {
+  "name": "exactly at the level is charged",
+  "file": "engine.py",
+  "old": "        if expected <= 0 or Fraction(100 * received, expected) >= _fraction(rule.guaranteed_pct):\n",
+  "new": "        if expected <= 0 or Fraction(100 * received, expected) > _fraction(rule.guaranteed_pct):\n"
+ },
+ {
+  "name": "joint cap not shown on the rows",
+  "file": "engine.py",
+  "old": "            items[0][\"capped\"] = money.capped or both_paise > cap\n",
+  "new": "            items[0][\"capped\"] = money.capped\n"
+ },
+ {
+  "name": "only a result settles, not a set-aside start",
+  "file": "engine.py",
+  "old": "            settled = (f\"{event.trip_id}:{RESULT}\", f\"{event.trip_id}:{UNKNOWN}\")\n",
+  "new": "            settled = (f\"{event.trip_id}:{RESULT}\",)\n"
+ },
+ {
+  "name": "restore: arrival counts not taken back",
+  "file": "engine.py",
+  "old": "                if seen is None or state.trips_due > seen.due:\n",
+  "new": "                if seen is not None and state.trips_due > seen.due:\n"
+ },
+ {
+  "name": "restore: data counts not taken back",
+  "file": "engine.py",
+  "old": "                if expected > self._data.get(key, [0, 0])[0]:\n",
+  "new": "                if expected < 0:\n"
+ },
+ {
+  "name": "room to the level wrong",
+  "file": "engine.py",
+  "old": "            spare = int(Fraction(100 * received) / level - expected)\n",
+  "new": "            spare = int(Fraction(100 * received) / level)\n"
+ },
+ {
+  "name": "silent buses not in the note",
+  "file": "engine.py",
+  "old": "        self._silent_now = list(window.silent_buses)\n",
+  "new": "        self._silent_now = []\n"
+ },
+ {
+  "name": "summary time can go back",
+  "file": "engine.py",
+  "old": "        ts_ms = max(ts_ms, self._summary_ms.get((depot_id, month), 0))\n",
+  "new": "        ts_ms = max(ts_ms, 0)\n"
+ },
+ {
+  "name": "the alert carries the change of the figure, not the price",
+  "file": "engine.py",
+  "old": "                    money_at_risk_paise=max(0, price),\n",
+  "new": "                    money_at_risk_paise=max(0, delta),\n"
+ },
+ {
+  "name": "the best month end is not sent",
+  "file": "engine.py",
+  "old": "            best_total_paise=best_total,\n",
+  "new": "            best_total_paise=None,\n"
+ },
+ {
+  "name": "the ledger moves when the total is at the cap",
+  "file": "engine.py",
+  "old": "        price = self._late_cost_paise(event.depot_id, month)\n        before = self._punctuality_paise(event.depot_id, month)\n",
+  "new": "        price = self._late_cost_paise(event.depot_id, month)\n        before = counts.damages_paise + self._punctuality_paise(event.depot_id, month) * 0\n"
+ },
+ {
+  "name": "the price of a late start ignores the cap",
+  "file": "engine.py",
+  "old": "        return min(total, cap)\n",
+  "new": "        return total\n"
+ },
+ {
+  "name": "worth of the proviso is wrong",
+  "file": "engine.py",
+  "old": "                relief = total - max(money.damages_paise, arrival_money.damages_paise)\n",
+  "new": "                relief = total - min(money.damages_paise, arrival_money.damages_paise)\n"
+ },
+ {
+  "name": "a clock far ahead passes the gate",
+  "file": "gate.py",
+  "old": "            if len(self._ahead) < AHEAD_QUORUM:\n",
+  "new": "            if len(self._ahead) < 0:\n"
+ },
+ {
+  "name": "a new day is never accepted",
+  "file": "gate.py",
+  "old": "            if len(self._ahead) < AHEAD_QUORUM:\n",
+  "new": "            if len(self._ahead) < 1000:\n"
+ },
+ {
+  "name": "one device counts three times",
+  "file": "gate.py",
+  "old": "        self._ahead: set[str] = set()  # devices that report a time far ahead of the fleet\n",
+  "new": "        self._ahead: list[str] = []  # devices that report a time far ahead of the fleet\n"
+ },
+ {
+  "name": "first day gets spells",
+  "file": "simulator.py",
+  "old": "                if index > 0:\n                    spell = silent_spell(\n",
+  "new": "                if index >= 0:\n                    spell = silent_spell(\n"
+ },
+ {
+  "name": "generator sends during the spell",
+  "file": "simulator.py",
+  "old": "                    continue  # the device is silent\n",
+  "new": "                    pass  # the device is silent\n"
+ },
+ {
+  "name": "slow trips are not slow",
+  "file": "simulator.py",
+  "old": "        end_ms = start_ms + int(run_ms * stretch)\n",
+  "new": "        end_ms = start_ms + int(run_ms * 1.0)\n"
+ },
+ {
+  "name": "the inverse loses the time of the days before",
+  "file": "simulator.py",
+  "old": "        spent_ms += closes_ms - position_ms\n",
+  "new": "        spent_ms += 0\n"
+ },
+ {
+  "name": "the morning after a night is a second late",
+  "file": "simulator.py",
+  "old": "        left_ms -= closes_ms - position_ms\n        position_ms = scenario.service_window_ms(day + 1)[0]\n",
+  "new": "        left_ms -= closes_ms - position_ms\n        position_ms = scenario.service_window_ms(day + 1)[0] + 1000\n"
+ },
+ {
+  "name": "the speed a device reports is one fixed number",
+  "file": "simulator.py",
+  "old": "            speed = round(speed * speed_wobble(bus.bus_id, ts_ms), 1)\n",
+  "new": "            speed = round(speed * 1.0, 1)\n"
+ },
+ {
+  "name": "arrival relaxation not passed to the matcher",
+  "file": "stages.py",
+  "old": "            arrival_relaxation_pct=float(arrival.relaxation_pct_of_trip),\n",
+  "new": "            arrival_relaxation_pct=float(arrival.relaxation_pct_of_trip) * 5,\n"
+ },
+ {
+  "name": "the clean packet gets another key",
+  "file": "stages.py",
+  "old": "            return [Message(topics.clean, message.key, checked.to_json())]\n",
+  "new": "            return [Message(topics.clean, checked.bus_id, checked.to_json())]\n"
+ },
+ {
+  "name": "a bus gives up its trip before the next watch begins",
+  "file": "trips.py",
+  "old": "            if position.ts_ms < self._watch_from_ms(queue[index + 1].trip):\n",
+  "new": "            if position.ts_ms < 0:\n"
+ },
+ {
+  "name": "a bus stays on a trip nobody saw it leave for",
+  "file": "trips.py",
+  "old": "            if position.ts_ms < self._watch_from_ms(queue[index + 1].trip):\n",
+  "new": "            if position.ts_ms >= 0:\n"
+ },
+ {
+  "name": "a proven late arrival gets no result",
+  "file": "trips.py",
+  "old": "        if not on_time and (before_ms is None or before_ms <= deadline_ms):\n",
+  "new": "        if not on_time:\n"
+ },
+ {
+  "name": "a silence is never recorded",
+  "file": "trips.py",
+  "old": "            if before_ms is not None and position.ts_ms - before_ms > self._silence_ms:\n",
+  "new": "            if before_ms is not None and position.ts_ms - before_ms > self._silence_ms * 1000:\n"
+ },
+ {
+  "name": "a silent bus gets a warning",
+  "file": "trips.py",
+  "old": "            if self._last_ts_by_bus.get(bus_id, 0) >= due_ms - self._silence_ms:\n",
+  "new": "            if self._last_ts_by_bus.get(bus_id, 0) >= 0:\n"
+ },
+ {
+  "name": "a warned trip set aside gets no closing fact",
+  "file": "trips.py",
+  "old": "        if not state.warned:\n",
+  "new": "        if state.warned or True:\n"
+ },
+ {
+  "name": "arrival deadline: strictly before",
+  "file": "trips.py",
+  "old": "        on_time = position.ts_ms <= deadline_ms\n",
+  "new": "        on_time = position.ts_ms < deadline_ms\n"
+ },
+ {
+  "name": "arrival seen after the deadline is late without proof",
+  "file": "trips.py",
+  "old": "        if not on_time and (before_ms is None or before_ms <= deadline_ms):\n",
+  "new": "        if not on_time and before_ms is None:\n"
+ },
+ {
+  "name": "arrival timer: judged without a start result",
+  "file": "trips.py",
+  "old": "            if state.judged and not state.arrival_sent:\n",
+  "new": "            if not state.arrival_sent:\n"
+ },
+ {
+  "name": "arrival timer: late without a packet after the deadline",
+  "file": "trips.py",
+  "old": "                if self._heard_after(bus_id, due_ms) and not self._silent_in(\n",
+  "new": "                if not self._silent_in(\n"
+ },
+ {
+  "name": "at the stop before the deadline counts as proof",
+  "file": "trips.py",
+  "old": "        return state.at_stop_ms is not None and state.at_stop_ms > deadline_ms\n",
+  "new": "        return state.at_stop_ms is not None\n"
+ },
+ {
+  "name": "ceiling of the relaxation is lost",
+  "file": "trips.py",
+  "old": "        self._arrival_max_ms = arrival_relaxation_max_s * 1000\n",
+  "new": "        self._arrival_max_ms = arrival_relaxation_max_s * 1000000\n"
+ },
+ {
+  "name": "leaving seen after the deadline is late without proof",
+  "file": "trips.py",
+  "old": "        if not on_time and not self._at_stop_after_deadline(state):\n",
+  "new": "        if not on_time and state is None:\n"
+ },
+ {
+  "name": "no second look for a bus that was silent at the warning time",
+  "file": "trips.py",
+  "old": "                heapq.heappush(self._warn_timers, (due_ms + WARN_RETRY_MS, trip_id))\n",
+  "new": "                pass\n"
+ },
+ {
+  "name": "plans in the wrong order break the queue of a bus",
+  "file": "trips.py",
+  "old": "                touched.add(trip.bus_id)\n",
+  "new": "                pass\n"
+ },
+ {
+  "name": "positions are used as they come, not in time order",
+  "file": "trips.py",
+  "old": "        reached_ms = min(self._lane_newest.values())\n        events: list[TripEvent] = []\n",
+  "new": "        reached_ms = max(self._lane_newest.values())\n        events: list[TripEvent] = []\n"
+ },
+ {
+  "name": "positions with one time are ordered by coming, not by bus",
+  "file": "trips.py",
+  "old": "        heapq.heappush(self._waiting, (position.ts_ms, position.bus_id, self._arrivals, position))\n",
+  "new": "        heapq.heappush(self._waiting, (position.ts_ms, \"\", self._arrivals, position))\n"
+ },
+ {
+  "name": "second arrival result after the timer",
+  "file": "trips.py",
+  "old": "        if state.arrival_sent or not state.judged:\n",
+  "new": "        if not state.judged:\n"
+ },
+ {
+  "name": "start timer: late although the bus was silent in the watch",
+  "file": "trips.py",
+  "old": "            if self._heard_after(trip.bus_id, due_ms) and self._start_was_seen(state, due_ms):\n",
+  "new": "            if self._heard_after(trip.bus_id, due_ms):\n"
+ },
+ {
+  "name": "start timer: late without a packet after the deadline",
+  "file": "trips.py",
+  "old": "            if self._heard_after(trip.bus_id, due_ms) and self._start_was_seen(state, due_ms):\n",
+  "new": "            if self._start_was_seen(state, due_ms):\n"
+ },
+ {
+  "name": "the matcher speaks before every lane was heard",
+  "file": "trips.py",
+  "old": "        if len(self._lane_newest) < self._lanes:\n            return []\n        reached_ms",
+  "new": "        if len(self._lane_newest) < 1:\n            return []\n        reached_ms"
+ },
+ {
+  "name": "a body without a declared size is read",
+  "file": "web.py",
+  "old": "        if not declared.isdigit() or int(declared) > MAX_BODY_BYTES:\n",
+  "new": "        if declared.isdigit() and int(declared) > MAX_BODY_BYTES * 1000:\n"
+ },
+ {
+  "name": "every message carries the whole picture",
+  "file": "web.py",
+  "old": "            changed = {key: text for key, text in parts.items() if sent.get(key) != text}\n",
+  "new": "            changed = dict(parts)\n"
+ },
+ {
+  "name": "the picture is made again for every viewer",
+  "file": "web.py",
+  "old": "        if self._board.version != self._version:\n",
+  "new": "        if self._board.version != -5:\n"
+ }
+]

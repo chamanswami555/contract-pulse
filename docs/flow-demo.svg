@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 860" width="1600" height="860" role="img" aria-labelledby="t d">
+  <title id="t">The demo: one late bus, from a location packet to rupees</title>
+  <desc id="d">Five blocks in a row: bus simulator, gate, trip matcher, contract engine and dashboard. Each shows what it does with the packet of bus EB-048, which was due to leave at 16:45 and is still at its stop at 16:47. Below: the three things that can be true three minutes later.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#17191c"/>
+    </marker>
+    <style>
+      text { font-family: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #17191c; }
+      .title { font-size: 34px; font-weight: 700; letter-spacing: -0.5px; }
+      .sub { font-size: 18px; fill: #666a70; }
+      .box { fill: #ffffff; stroke: #dddedf; stroke-width: 1.5; }
+      .step { font-size: 15px; font-weight: 700; fill: #006fff; }
+      .name { font-size: 20px; font-weight: 700; }
+      .kind { font-size: 13px; font-weight: 600; fill: #666a70; }
+      .what { font-size: 14px; fill: #4d5156; }
+      .eg { fill: #f8f9f9; stroke: #dddedf; stroke-width: 1; }
+      .eg-label { font-size: 12.5px; font-weight: 600; fill: #666a70; }
+      .mono { font-size: 13px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #05142e; }
+      .writes { font-size: 12.5px; fill: #666a70; }
+      .flow { stroke: #17191c; stroke-width: 2; fill: none; }
+      .head { font-size: 21px; font-weight: 700; }
+      .out-head { font-size: 17px; font-weight: 700; }
+      .out-text { font-size: 14.5px; fill: #4d5156; }
+      .foot { font-size: 14px; fill: #666a70; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="860" fill="#f8f9f9"/>
+  <text class="title" x="60" y="80">The demo: one late bus, from a location packet to rupees</text>
+  <text class="sub" x="60" y="114">Five blocks on Condense, joined only by Kafka topics. The example is bus EB-048, which was due to leave at 16:45.</text>
+
+  <!-- step 1 -->
+  <rect class="box" x="60" y="150" width="272" height="350" rx="8"/>
+  <text class="step" x="80" y="184">1</text>
+  <text class="name" x="100" y="185">Bus simulator</text>
+  <text class="kind" x="80" y="208">Input Connector</text>
+  <text class="what" x="80" y="240">100 synthetic buses run a</text>
+  <text class="what" x="80" y="260">timetable. Each bus sends a</text>
+  <text class="what" x="80" y="280">location packet every 10 seconds.</text>
+  <rect class="eg" x="80" y="318" width="232" height="104" rx="6"/>
+  <text class="eg-label" x="92" y="338">The packet</text>
+  <text class="mono" x="92" y="362">EB-048 at 16:47:00</text>
+  <text class="mono" x="92" y="382">at its first stop</text>
+  <text class="mono" x="92" y="402">speed 0 km/h</text>
+  <text class="writes" x="80" y="452">writes the topic</text>
+  <text class="mono" x="80" y="474">telemetry_raw</text>
+
+  <!-- step 2 -->
+  <rect class="box" x="362" y="150" width="272" height="350" rx="8"/>
+  <text class="step" x="382" y="184">2</text>
+  <text class="name" x="402" y="185">Gate</text>
+  <text class="kind" x="382" y="208">Transform</text>
+  <text class="what" x="382" y="240">Trusts nothing. Checks the frame,</text>
+  <text class="what" x="382" y="260">the checksum, the device and the</text>
+  <text class="what" x="382" y="280">time of every packet.</text>
+  <rect class="eg" x="382" y="318" width="232" height="104" rx="6"/>
+  <text class="eg-label" x="394" y="338">The check</text>
+  <text class="mono" x="394" y="362">packet of EB-048:</text>
+  <text class="mono" x="394" y="382">frame, checksum, device</text>
+  <text class="mono" x="394" y="402">and time are good</text>
+  <text class="writes" x="382" y="452">writes the topic</text>
+  <text class="mono" x="382" y="474">telemetry_clean</text>
+
+  <!-- step 3 -->
+  <rect class="box" x="664" y="150" width="272" height="350" rx="8"/>
+  <text class="step" x="684" y="184">3</text>
+  <text class="name" x="704" y="185">Trip matcher</text>
+  <text class="kind" x="684" y="208">Transform</text>
+  <text class="what" x="684" y="240">Holds the timetable. Compares</text>
+  <text class="what" x="684" y="260">where a bus is with where its</text>
+  <text class="what" x="684" y="280">plan says it must be.</text>
+  <rect class="eg" x="684" y="318" width="232" height="104" rx="6"/>
+  <text class="eg-label" x="696" y="338">The fact</text>
+  <text class="mono" x="696" y="362">planned start 16:45.</text>
+  <text class="mono" x="696" y="382">16:47, still at its stop:</text>
+  <text class="mono" x="696" y="402">at risk of a late start</text>
+  <text class="writes" x="684" y="452">writes the topic</text>
+  <text class="mono" x="684" y="474">trip_events</text>
+
+  <!-- step 4 -->
+  <rect class="box" x="966" y="150" width="272" height="350" rx="8"/>
+  <text class="step" x="986" y="184">4</text>
+  <text class="name" x="1006" y="185">Contract engine</text>
+  <text class="kind" x="986" y="208">Transform</text>
+  <text class="what" x="986" y="240">Holds the contract file. Keeps the</text>
+  <text class="what" x="986" y="260">count of the month and puts a</text>
+  <text class="what" x="986" y="280">price on every fact.</text>
+  <rect class="eg" x="986" y="318" width="232" height="104" rx="6"/>
+  <text class="eg-label" x="998" y="338">The price</text>
+  <text class="mono" x="998" y="362">a late start now costs</text>
+  <text class="mono" x="998" y="382">Rs 5,400 (clause 20.4).</text>
+  <text class="mono" x="998" y="402">deadline 16:50</text>
+  <text class="writes" x="986" y="452">writes the topics</text>
+  <text class="mono" x="986" y="474">money_state, alerts, ledger</text>
+
+  <!-- step 5 -->
+  <rect class="box" x="1268" y="150" width="272" height="350" rx="8"/>
+  <text class="step" x="1288" y="184">5</text>
+  <text class="name" x="1308" y="185">Dashboard</text>
+  <text class="kind" x="1288" y="208">Output Connector</text>
+  <text class="what" x="1288" y="240">Reads the topics and serves the</text>
+  <text class="what" x="1288" y="260">screen on a public HTTPS link.</text>
+  <text class="what" x="1288" y="280">It keeps no data of its own.</text>
+  <rect class="eg" x="1288" y="318" width="232" height="104" rx="6"/>
+  <text class="eg-label" x="1300" y="338">On the screen</text>
+  <text class="mono" x="1300" y="362">Bus EB-048, route R3</text>
+  <text class="mono" x="1300" y="382">3:00 left to leave</text>
+  <text class="mono" x="1300" y="402">Rs 5,400 if it is late</text>
+  <text class="writes" x="1288" y="452">shows</text>
+  <text class="mono" x="1288" y="474">the screen</text>
+
+  <!-- arrows between the steps -->
+  <path class="flow" d="M334 325 H358" marker-end="url(#arrow)"/>
+  <path class="flow" d="M636 325 H660" marker-end="url(#arrow)"/>
+  <path class="flow" d="M938 325 H962" marker-end="url(#arrow)"/>
+  <path class="flow" d="M1240 325 H1264" marker-end="url(#arrow)"/>
+
+  <!-- three minutes later -->
+  <text class="head" x="60" y="560">Three minutes later, one of three things is true</text>
+
+  <rect class="box" x="60" y="584" width="470" height="170" rx="8"/>
+  <rect x="60" y="584" width="8" height="170" rx="4" fill="#00cc77"/>
+  <text class="out-head" x="88" y="622">16:48, the bus is seen away from its stop</text>
+  <text class="out-text" x="88" y="656">It left in time. No money is added.</text>
+  <text class="out-text" x="88" y="680">The screen shows the amount that was kept.</text>
+
+  <rect class="box" x="565" y="584" width="470" height="170" rx="8"/>
+  <rect x="565" y="584" width="8" height="170" rx="4" fill="#d6453d"/>
+  <text class="out-head" x="593" y="622">16:50, the bus is still at its stop</text>
+  <text class="out-text" x="593" y="656">A late start. The count of the month changes, and</text>
+  <text class="out-text" x="593" y="680">the money at risk goes up by the price of this start.</text>
+  <text class="out-text" x="593" y="704">The list on the screen names clause 20.4, the bus</text>
+  <text class="out-text" x="593" y="728">and the trip.</text>
+
+  <rect class="box" x="1070" y="584" width="470" height="170" rx="8"/>
+  <rect x="1070" y="584" width="8" height="170" rx="4" fill="#9fa3a8"/>
+  <text class="out-head" x="1098" y="622">16:50, no packet came from the bus</text>
+  <text class="out-text" x="1098" y="656">No result. A silent device is not a late bus.</text>
+  <text class="out-text" x="1098" y="680">The silence counts in the data availability rule,</text>
+  <text class="out-text" x="1098" y="704">and only there.</text>
+
+  <text class="foot" x="60" y="812">The simulator never says that a bus is late. The pipeline finds it from the positions alone. All data in the demo is synthetic.</text>
+</svg>

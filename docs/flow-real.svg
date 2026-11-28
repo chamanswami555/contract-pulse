@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img" aria-labelledby="t d">
+  <title id="t">In a real depot: the same pipeline on real buses</title>
+  <desc id="d">The tracking unit on every bus sends location packets over the mobile network to the operator's telematics server. An input connector on Condense reads that stream in the place of the simulator. The gate, the trip matcher, the contract engine and the dashboard are the same as in the demo. The depot adds its deployment plan and its contract. The control room and the contract team use the screen. The authority gets the same live data and counts the indicators from it.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#17191c"/>
+    </marker>
+    <marker id="arrow-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#666a70"/>
+    </marker>
+    <style>
+      text { font-family: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #17191c; }
+      .title { font-size: 34px; font-weight: 700; letter-spacing: -0.5px; }
+      .sub { font-size: 18px; fill: #666a70; }
+      .box { fill: #ffffff; stroke: #dddedf; stroke-width: 1.5; }
+      .own { fill: #ffffff; stroke: #006fff; stroke-width: 1.5; stroke-dasharray: 6 4; }
+      .group { fill: #eef4ff; stroke: #006fff; stroke-width: 1.5; }
+      .name { font-size: 18px; font-weight: 700; }
+      .small-name { font-size: 15px; font-weight: 700; }
+      .kind { font-size: 13px; font-weight: 600; fill: #006fff; }
+      .what { font-size: 14px; fill: #4d5156; }
+      .label { font-size: 13px; font-weight: 600; fill: #006fff; }
+      .note { font-size: 13px; fill: #666a70; }
+      .flow { stroke: #17191c; stroke-width: 2; fill: none; }
+      .side { stroke: #666a70; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+      .card { fill: #05142e; }
+      .card-head { font-size: 19px; font-weight: 700; fill: #ffffff; }
+      .card-text { font-size: 14.5px; fill: #c9d3e6; }
+      .foot { font-size: 14px; fill: #666a70; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="900" fill="#f8f9f9"/>
+  <text class="title" x="40" y="80">In a real depot: the same pipeline on real buses</text>
+  <text class="sub" x="40" y="114">The public tender asks for a tracking unit on every bus and for its live data. The authority counts the indicators from that same data.</text>
+
+  <!-- the bus -->
+  <rect class="box" x="40" y="190" width="205" height="180" rx="8"/>
+  <text class="name" x="58" y="224">Every bus</text>
+  <text class="what" x="58" y="254">An on-board unit (AIS 140)</text>
+  <text class="what" x="58" y="274">sends its place, the time</text>
+  <text class="what" x="58" y="294">and its speed every few</text>
+  <text class="what" x="58" y="314">seconds, over the mobile</text>
+  <text class="what" x="58" y="334">network.</text>
+
+  <!-- the operator's server -->
+  <rect class="box" x="290" y="190" width="205" height="180" rx="8"/>
+  <text class="name" x="308" y="224">Operator's</text>
+  <text class="name" x="308" y="246">telematics server</text>
+  <text class="what" x="308" y="278">Receives the packets of</text>
+  <text class="what" x="308" y="298">the whole fleet, as it</text>
+  <text class="what" x="308" y="318">does today.</text>
+
+  <!-- the input connector: the part to write -->
+  <rect class="own" x="540" y="190" width="205" height="180" rx="8"/>
+  <text class="name" x="558" y="224">Input connector</text>
+  <text class="kind" x="558" y="246">on Condense, to be written</text>
+  <text class="what" x="558" y="278">Reads the fleet's stream</text>
+  <text class="what" x="558" y="298">into a Kafka topic. It takes</text>
+  <text class="what" x="558" y="318">the place of the simulator</text>
+  <text class="what" x="558" y="338">of the demo.</text>
+
+  <!-- the pipeline, as in the demo -->
+  <rect class="group" x="790" y="160" width="520" height="240" rx="10"/>
+  <text class="label" x="808" y="188">Contract Pulse on Condense, the same as in the demo</text>
+  <text class="what" x="808" y="218">Checks every packet. Finds late starts, late arrivals,</text>
+  <text class="what" x="808" y="238">overspeeding and missing data. Puts the contract's price</text>
+  <text class="what" x="808" y="258">on each of them. Shows it while there is time to act.</text>
+  <text class="note" x="808" y="286">Joined only by Kafka topics. No database.</text>
+  <rect class="box" x="808" y="312" width="108" height="68" rx="6"/>
+  <text class="small-name" x="862" y="352" text-anchor="middle">Gate</text>
+  <rect class="box" x="936" y="312" width="108" height="68" rx="6"/>
+  <text class="small-name" x="990" y="343" text-anchor="middle">Trip</text>
+  <text class="small-name" x="990" y="363" text-anchor="middle">matcher</text>
+  <rect class="box" x="1064" y="312" width="108" height="68" rx="6"/>
+  <text class="small-name" x="1118" y="343" text-anchor="middle">Contract</text>
+  <text class="small-name" x="1118" y="363" text-anchor="middle">engine</text>
+  <rect class="box" x="1192" y="312" width="100" height="68" rx="6"/>
+  <text class="small-name" x="1242" y="352" text-anchor="middle">Dashboard</text>
+  <path class="flow" d="M916 346 H932" marker-end="url(#arrow)"/>
+  <path class="flow" d="M1044 346 H1060" marker-end="url(#arrow)"/>
+  <path class="flow" d="M1172 346 H1188" marker-end="url(#arrow)"/>
+
+  <!-- the people -->
+  <rect class="box" x="1355" y="160" width="205" height="112" rx="8"/>
+  <text class="name" x="1373" y="192">Control room</text>
+  <text class="what" x="1373" y="220">Sees the bus at risk</text>
+  <text class="what" x="1373" y="240">and acts in the 3 minutes.</text>
+  <rect class="box" x="1355" y="288" width="205" height="112" rx="8"/>
+  <text class="name" x="1373" y="320">Contract team</text>
+  <text class="what" x="1373" y="348">Has the clause and the</text>
+  <text class="what" x="1373" y="368">cause of every rupee.</text>
+
+  <!-- main arrows -->
+  <path class="flow" d="M245 280 H286" marker-end="url(#arrow)"/>
+  <path class="flow" d="M495 280 H536" marker-end="url(#arrow)"/>
+  <path class="flow" d="M745 280 H786" marker-end="url(#arrow)"/>
+  <path class="flow" d="M1310 216 H1351" marker-end="url(#arrow)"/>
+  <path class="flow" d="M1310 344 H1351" marker-end="url(#arrow)"/>
+
+  <!-- what the depot adds -->
+  <rect class="own" x="876" y="456" width="228" height="112" rx="8"/>
+  <text class="name" x="894" y="488">The deployment plan</text>
+  <text class="what" x="894" y="516">Buses, routes, stops and</text>
+  <text class="what" x="894" y="536">start times. The depot has it.</text>
+  <path class="flow" d="M990 456 V384" marker-end="url(#arrow)"/>
+
+  <rect class="own" x="1124" y="456" width="228" height="112" rx="8"/>
+  <text class="name" x="1142" y="488">The contract</text>
+  <text class="what" x="1142" y="516">Levels, relaxations, money:</text>
+  <text class="what" x="1142" y="536">one file. No code changes.</text>
+  <path class="flow" d="M1140 456 V384" marker-end="url(#arrow)"/>
+
+  <!-- the authority -->
+  <rect class="box" x="290" y="456" width="455" height="112" rx="8"/>
+  <text class="name" x="308" y="488">Authority's central system (ITMS)</text>
+  <text class="what" x="308" y="516">Gets the same live data. Counts the indicators of Article 20</text>
+  <text class="what" x="308" y="536">and sets the damages at the end of the month.</text>
+  <path class="side" d="M392 370 V452" marker-end="url(#arrow-grey)"/>
+  <text class="note" x="402" y="418">the operator must share the feed</text>
+
+  <!-- ready, and to add -->
+  <rect class="card" x="40" y="620" width="745" height="170" rx="10"/>
+  <text class="card-head" x="64" y="660">Ready today</text>
+  <text class="card-text" x="64" y="694">The gate, the trip matcher, the contract engine and the dashboard, running on Condense.</text>
+  <text class="card-text" x="64" y="716">Four rules of the contract: start punctuality, arrival punctuality, overspeeding and</text>
+  <text class="card-text" x="64" y="738">data availability. The handling of silent devices and of restarts.</text>
+
+  <rect class="card" x="815" y="620" width="745" height="170" rx="10"/>
+  <text class="card-head" x="839" y="660">To add for a real depot (the dashed boxes)</text>
+  <text class="card-text" x="839" y="694">An input connector for the packet format of the depot's own devices. The depot's</text>
+  <text class="card-text" x="839" y="716">deployment plan, and the values of its contract in the contract file. The other</text>
+  <text class="card-text" x="839" y="738">rules of the contract, and tests on real data.</text>
+
+  <text class="foot" x="40" y="842">Devices and data sharing: public tender, Schedule P (AIS 140 on-board units, live data to the central ITMS). The demo uses synthetic buses and its own packet layout.</text>
+</svg>
