@@ -359,3 +359,58 @@ def test_the_pipeline_finds_the_slow_trips_of_the_second_day(
     assert slow and all(expected[t] is False for t in slow)
     assert {t: found.get(t) for t in expected} == expected
     assert sum(expected.values()) > len(expected) // 2  # most trips arrive in time
+
+
+def start_fact(number: int, start_ms: int, *, on_time: bool) -> TripEvent:
+    return TripEvent(
+        event_id=f"S{number}:start_result", kind="start_result", trip_id=f"S{number}",
+        bus_id="EB-001", route_id="R1", depot_id="D1", scheduled_start_ms=start_ms,
+        deadline_ms=start_ms + 300_000, ts_ms=start_ms + 300_000, on_time=on_time,
+        delay_s=None, evidence="window_closed",
+    )  # fmt: skip
+
+
+def test_at_the_cap_a_late_start_moves_no_money_anywhere(
+    contract: Contract, scenario: Scenario
+) -> None:
+    """Both rules are 6% below their level: together above the cap of 10% of the fees."""
+    due = scenario.month.opening_trips_due
+    month = replace(
+        scenario.month,
+        opening_trips_on_time=due * 84 // 100,
+        opening_arrivals_on_time=due * 74 // 100,
+    )
+    engine = Engine(contract, replace(scenario, month=month))
+    start = scenario.day_start_ms() + 6 * HOUR_MS
+    cap = FEES * 10 // 100
+    for number in range(20):
+        out = engine.on_trip_event(start_fact(number, start + number * MINUTE_MS, on_time=False))
+        assert not any(isinstance(e, LedgerEntry) for e in out)  # the total did not move
+        alert = next(e for e in out if isinstance(e, Alert))
+        assert (alert.severity, alert.money_at_risk_paise) == ("notice", 0)
+        summary = next(e for e in out if isinstance(e, MoneySummary))
+        assert summary.total_paise == cap
+    # A warning at the cap says the truth too: this start can cost nothing more.
+    at_risk = replace(start_fact(99, start, on_time=False), event_id="S99:start_at_risk",
+                      kind="start_at_risk", on_time=None)  # fmt: skip
+    (warning,) = engine.on_trip_event(at_risk)
+    assert isinstance(warning, Alert) and warning.money_at_risk_paise == 0
+
+
+def test_the_best_month_end_counts_every_rule(contract: Contract, scenario: Scenario) -> None:
+    engine = Engine(contract, scenario)
+    start = scenario.day_start_ms() + 6 * HOUR_MS
+    speeding = replace(start_fact(1, start, on_time=False), event_id="S1:overspeed:1",
+                       kind="overspeed", on_time=None)  # fmt: skip
+    engine.on_trip_event(speeding)
+    out = engine.on_trip_event(start_fact(2, start, on_time=False))
+    summary = next(e for e in out if isinstance(e, MoneySummary))
+    opening = scenario.month
+    left = opening.scheduled_trips - opening.opening_trips_due - 1
+    best_start = punctuality_money(
+        contract.start_punctuality, contract, FEES,
+        opening.scheduled_trips, opening.opening_trips_on_time + left,
+    ).damages_paise  # fmt: skip
+    # What is charged for an event stays. The arrival rule is met and stays met.
+    assert summary.best_total_paise == best_start + 300_000
+    assert 0 < summary.best_total_paise < summary.total_paise

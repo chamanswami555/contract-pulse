@@ -170,6 +170,8 @@ class MoneySummary(Event):
     monthly_fees_paise: int
     total_paise: int
     items: list[dict[str, Any]] = field(default_factory=list)
+    # The best end of the month that is still possible, over all rules. None: not given.
+    best_total_paise: int | None = None
     counters: dict[str, int] = field(default_factory=dict)
     source_offsets: dict[str, int] = field(default_factory=dict)
 

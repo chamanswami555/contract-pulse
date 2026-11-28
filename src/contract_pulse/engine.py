@@ -322,7 +322,7 @@ class Engine:
                 Fraction(self._fees_paise) * _fraction(self._contract.kpi_damages_cap_pct) / 100
             )
             both_paise = money.damages_paise + arrival_money.damages_paise
-            total = min(both_paise, cap)
+            total = self._punctuality_paise(depot_id, month)
             note = ""
             if money.damages_paise > 0 and arrival_money.damages_paise > 0:
                 # The proviso of 20.4.5 needs a finding of the Authority. Show what it is worth.
@@ -385,6 +385,24 @@ class Engine:
                 }
             )
             total += deducted
+        # The best end that is still possible: every trip left starts and arrives in time.
+        # What is charged for each event stays, and so does a data deduction of today.
+        left = max(0, self._scheduled_trips(month) - counts.due)
+        best_arrival: tuple[int, int] | None = None
+        if arrival is not None:
+            arrived = self._arrival_counts(depot_id, month, arrival)
+            left_arrivals = max(0, self._scheduled_trips(month) - arrived.due)
+            best_arrival = (arrived.due + left_arrivals, arrived.on_time + left_arrivals)
+        best_total = (
+            total
+            - self._punctuality_paise(depot_id, month)
+            + self._punctuality_paise(
+                depot_id,
+                month,
+                start=(counts.due + left, counts.on_time + left),
+                arrival=best_arrival,
+            )
+        )
         return MoneySummary(
             event_id=f"{depot_id}:{month}:summary:{counts.due}:{events}:{arrival_due}:{expected}",
             depot_id=depot_id,
@@ -393,6 +411,7 @@ class Engine:
             monthly_fees_paise=self._fees_paise,
             total_paise=total,
             items=items,
+            best_total_paise=best_total,
             counters={"overspeed": events, "data_expected": expected, "data_received": received},
             source_offsets={str(p): o for p, o in sorted(self._offsets.items())},
         )
@@ -495,13 +514,14 @@ class Engine:
         """Arrival punctuality: the same money rule as for starts, on its own counts."""
         month = self._scenario.month_key(event.scheduled_start_ms)
         counts = self._arrival_counts(event.depot_id, month, rule)
+        before = self._punctuality_paise(event.depot_id, month)
         counts.due += 1
         if on_time:
             counts.on_time += 1
         money = punctuality_money(
             rule, self._contract, self._fees_paise, counts.due, counts.on_time
         )
-        delta = money.damages_paise - counts.damages_paise
+        delta = self._punctuality_paise(event.depot_id, month) - before
         counts.damages_paise = money.damages_paise
         trips_left = max(0, self._scheduled_trips(month) - counts.due)
         best = punctuality_money(
@@ -619,23 +639,57 @@ class Engine:
             self._summary(event.depot_id, month, event.ts_ms),
         ]
 
-    def _late_cost_paise(self, counts: _Counts) -> int:
+    def _punctuality_paise(
+        self,
+        depot_id: str,
+        month: str,
+        *,
+        start: tuple[int, int] | None = None,
+        arrival: tuple[int, int] | None = None,
+    ) -> int:
+        """Damages of start and arrival punctuality together, under the one cap.
+
+        `start` and `arrival` are (trips due, trips on time). Without them the
+        counts of the month as they are now are used. Every money change that
+        the engine reports is a difference of two values of this function, so
+        the ledger and the alerts can never move when the total does not.
+        """
+        counts = self._counts_for(depot_id, month)
+        due, on_time = start if start is not None else (counts.due, counts.on_time)
+        total = punctuality_money(
+            self._rule, self._contract, self._fees_paise, due, on_time
+        ).damages_paise
+        rule = self._contract.arrival_punctuality
+        if rule is not None:
+            arrived = self._arrival_counts(depot_id, month, rule)
+            due, on_time = arrival if arrival is not None else (arrived.due, arrived.on_time)
+            total += punctuality_money(
+                rule, self._contract, self._fees_paise, due, on_time
+            ).damages_paise
+        cap = _paise(
+            Fraction(self._fees_paise) * _fraction(self._contract.kpi_damages_cap_pct) / 100
+        )
+        return min(total, cap)
+
+    def _late_cost_paise(self, depot_id: str, month: str) -> int:
         """What the next trip costs if it starts late and not on time."""
-        late = punctuality_money(
-            self._rule, self._contract, self._fees_paise, counts.due + 1, counts.on_time
-        )
-        on_time = punctuality_money(
-            self._rule, self._contract, self._fees_paise, counts.due + 1, counts.on_time + 1
-        )
-        return (late.damages_paise - late.incentive_paise) - (
-            on_time.damages_paise - on_time.incentive_paise
+        counts = self._counts_for(depot_id, month)
+        late = (counts.due + 1, counts.on_time)
+        in_time = (counts.due + 1, counts.on_time + 1)
+        incentive = {
+            pair: punctuality_money(
+                self._rule, self._contract, self._fees_paise, *pair
+            ).incentive_paise
+            for pair in (late, in_time)
+        }
+        return (self._punctuality_paise(depot_id, month, start=late) - incentive[late]) - (
+            self._punctuality_paise(depot_id, month, start=in_time) - incentive[in_time]
         )
 
     def _at_risk_alert(self, event: TripEvent) -> Alert:
         month = self._scenario.month_key(event.scheduled_start_ms)
-        counts = self._counts_for(event.depot_id, month)
         left_s = max(0, (event.deadline_ms - event.ts_ms) // 1000)
-        at_risk = self._late_cost_paise(counts)
+        at_risk = self._late_cost_paise(event.depot_id, month)
         self._warned[event.trip_id] = at_risk
         return Alert(
             event_id=f"{event.event_id}:alert",
@@ -680,13 +734,16 @@ class Engine:
     def _on_result(self, event: TripEvent, on_time: bool) -> list[Event]:
         month = self._scenario.month_key(event.scheduled_start_ms)
         counts = self._counts_for(event.depot_id, month)
+        # The price of this start: late against in time, at the counts before it.
+        price = self._late_cost_paise(event.depot_id, month)
+        before = self._punctuality_paise(event.depot_id, month)
         counts.due += 1
         if on_time:
             counts.on_time += 1
         money = punctuality_money(
             self._rule, self._contract, self._fees_paise, counts.due, counts.on_time
         )
-        delta = money.damages_paise - counts.damages_paise
+        delta = self._punctuality_paise(event.depot_id, month) - before
         counts.damages_paise = money.damages_paise
         # The best end of the month that is still possible: every trip left starts on time.
         trips_left = max(0, self._scheduled_trips(month) - counts.due)
@@ -716,7 +773,7 @@ class Engine:
                 damages_paise=money.damages_paise,
                 incentive_paise=money.incentive_paise,
                 capped=money.capped,
-                late_trip_cost_paise=self._late_cost_paise(counts),
+                late_trip_cost_paise=self._late_cost_paise(event.depot_id, month),
                 trips_to_recover=need,
                 late_trips_to_next_percent=late_trips_to_next_percent(
                     self._rule, counts.due, counts.on_time
@@ -735,10 +792,14 @@ class Engine:
                     severity="saved",
                     depot_id=event.depot_id,
                     ts_ms=event.ts_ms,
-                    title=f"Saved: bus {event.bus_id} left in time, route {event.route_id}",
+                    title=(
+                        f"Left in time after a warning: bus {event.bus_id}, route {event.route_id}"
+                    ),
                     money_at_risk_paise=warned_at_risk,
                     deadline_ms=None,
-                    action="The warning was acted on. No late start is counted for this trip.",
+                    action=(
+                        "The bus left before the deadline. No late start is counted for this trip."
+                    ),
                     trip_id=event.trip_id,
                     bus_id=event.bus_id,
                     route_id=event.route_id,
@@ -775,11 +836,11 @@ class Engine:
             out.append(
                 Alert(
                     event_id=f"{event.event_id}:alert",
-                    severity="loss" if delta > 0 else "notice",
+                    severity="loss" if price > 0 else "notice",
                     depot_id=event.depot_id,
                     ts_ms=event.ts_ms,
                     title=f"Late start: bus {event.bus_id}, route {event.route_id}",
-                    money_at_risk_paise=max(0, delta),
+                    money_at_risk_paise=max(0, price),
                     deadline_ms=None,
                     action=(
                         f"{need} on-time starts bring the month back to the guaranteed level."
@@ -788,7 +849,7 @@ class Engine:
                             f"The month cannot reach the guaranteed level any more "
                             f"({trips_left:,} trips are left, {need:,} would be needed). "
                             f"Every late start avoided now saves "
-                            f"{rupees(self._late_cost_paise(counts))}."
+                            f"{rupees(self._late_cost_paise(event.depot_id, month))}."
                         )
                     ),
                     trip_id=event.trip_id,

@@ -141,7 +141,13 @@ def test_a_late_trip_moves_the_money_and_names_its_cause(
     assert entry.clause == "20.4"
     alert = next(e for e in out if isinstance(e, Alert))
     assert alert.severity == "loss"
-    assert alert.money_at_risk_paise == entry.delta_paise
+    # The alert carries the price of the late start: late against in time. That is more
+    # than the change of the figure, because a start in time would have taken it down.
+    in_time = punctuality_money(
+        contract.start_punctuality, contract, FEES,
+        opening.opening_trips_due + 1, opening.opening_trips_on_time + 1,
+    ).damages_paise  # fmt: skip
+    assert alert.money_at_risk_paise == state.damages_paise - in_time > entry.delta_paise
 
 
 def test_the_best_end_of_the_month_that_is_still_possible(
