@@ -4,6 +4,9 @@
 "use strict";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+// The page can be served under any path prefix (for example behind an ingress),
+// with or without a slash at the end. Every request goes below that path.
+const BASE = location.pathname.endsWith("/") ? location.pathname : `${location.pathname}/`;
 const byId = (id) => document.getElementById(id);
 
 const rupees0 = new Intl.NumberFormat("en-IN", {
@@ -326,7 +329,7 @@ function setUpControl() {
     send.disabled = true;
     result.textContent = "Sending the command.";
     try {
-      const response = await fetch("/api/fault", {
+      const response = await fetch(`${BASE}api/fault`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Control-Token": token },
         body: JSON.stringify({ route_id: route.value, count, delay_s: minutes * 60 }),
@@ -357,7 +360,7 @@ function setUpControl() {
 function follow() {
   const status = byId("stream-status");
   const error = byId("stream-error");
-  const stream = new EventSource("/api/stream");
+  const stream = new EventSource(`${BASE}api/stream`);
   stream.onopen = () => {
     status.textContent = "Live, synthetic data";
     status.dataset.state = "live";
@@ -380,7 +383,7 @@ function follow() {
 
 async function start() {
   try {
-    const response = await fetch("/api/meta");
+    const response = await fetch(`${BASE}api/meta`);
     if (!response.ok) throw new Error(`meta answered ${response.status}`);
     meta = await response.json();
   } catch (problem) {
@@ -396,7 +399,7 @@ async function start() {
   drawMap();
   setUpControl();
   try {
-    const first = await fetch("/api/state");
+    const first = await fetch(`${BASE}api/state`);
     if (first.ok) render(await first.json());
   } catch (problem) {
     console.error(problem);

@@ -9,18 +9,21 @@ token set, that route is closed.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import hmac
 import json
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from starlette.applications import Starlette
 from starlette.datastructures import MutableHeaders
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -36,11 +39,12 @@ FAULT_MIN_GAP_S = 2.0
 STREAM_TICK_S = 1.0
 STREAM_HEARTBEAT_S = 15.0
 
+CSP_TEMPLATE = (
+    "default-src 'self'; img-src 'self' data:; style-src {style}; script-src {script}; "
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
 SECURITY_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
-        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-    ),
+    "Content-Security-Policy": CSP_TEMPLATE.format(style="'self'", script="'self'"),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
@@ -104,6 +108,33 @@ def meta(contract: Contract, scenario: Scenario, *, can_control: bool) -> dict[s
     }
 
 
+def build_page() -> tuple[str, str]:
+    """The screen as one self-contained document, and the policy that allows it.
+
+    The style and the script are put inside the page, so the page has no
+    address of its own to get wrong: it works at any path prefix. The policy
+    names the two blocks by their hash; no other style or script may run.
+    """
+    style = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    script = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    icon = quote((STATIC_DIR / "favicon.svg").read_text(encoding="utf-8").strip(), safe="")
+    if "</style" in style or "</script" in script:
+        raise ValueError("a static file would close its own tag")
+    page = (
+        (STATIC_DIR / "index.html")
+        .read_text(encoding="utf-8")
+        .replace("<!--ICON-->", icon)
+        .replace("<!--STYLE-->", style)
+        .replace("<!--SCRIPT-->", script)
+    )
+
+    def source(text: str) -> str:
+        digest = base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode()
+        return f"'sha256-{digest}'"
+
+    return page, CSP_TEMPLATE.format(style=source(style), script=source(script))
+
+
 async def sse_events(
     board: Board,
     is_disconnected: Callable[[], Awaitable[bool]],
@@ -138,9 +169,10 @@ def create_app(
     can_control = bool(control_token) and publish is not None
     static_meta = meta(contract, scenario, can_control=can_control)
     last_fault = {"at": 0.0}
+    page, page_policy = build_page()
 
     async def index(_request: Request) -> Response:
-        return FileResponse(STATIC_DIR / "index.html")
+        return HTMLResponse(page, headers={"Content-Security-Policy": page_policy})
 
     async def get_meta(_request: Request) -> Response:
         return JSONResponse(static_meta)

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import json
 from typing import Any
 
@@ -332,3 +334,27 @@ def test_the_simulator_loop_applies_a_command_from_the_control_topic(scenario: S
     assert len(commands) == 1
     assert commands[0]["accepted"] is True
     assert len(commands[0]["trips"]) == 2
+
+
+def test_the_page_is_one_document_that_works_under_any_path_prefix(
+    contract: Contract, scenario: Scenario
+) -> None:
+    """Behind an ingress the screen lives under a path that the server never sees.
+
+    So the page must not name any address of its own: the style and the script
+    are inside it, and the policy allows exactly those two blocks by hash.
+    """
+    web = client(Board(), contract, scenario, [], TOKEN)
+    page = web.get("/")
+    html = page.text
+    assert 'href="/' not in html and 'src="/' not in html and '"/api/' not in html
+    assert "<!--STYLE-->" not in html and "<!--SCRIPT-->" not in html and "<!--ICON-->" not in html
+    assert "const BASE = location.pathname" in html
+
+    policy = page.headers["content-security-policy"]
+    style = html[html.index("<style>") + 7 : html.index("</style>")]
+    script = html[html.index("<script>") + 8 : html.index("</script>")]
+    for block, kind in ((style, "style-src"), (script, "script-src")):
+        digest = base64.b64encode(hashlib.sha256(block.encode()).digest()).decode()
+        assert f"{kind} 'sha256-{digest}'" in policy
+    assert "unsafe-inline" not in policy
