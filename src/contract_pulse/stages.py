@@ -101,7 +101,9 @@ def gate_stage(scenario: Scenario, topics: Topics) -> Stage:
     def handle(message: Message) -> list[Message]:
         checked = gate.process(message.value)
         if isinstance(checked, Position):
-            return [Message(topics.clean, checked.bus_id, checked.to_json())]
+            # The key of the raw packet is kept, so the packet stays in its partition
+            # and each partition of the clean topic stays in the order of the raw one.
+            return [Message(topics.clean, message.key, checked.to_json())]
         return [Message(topics.rejected, message.key, checked.to_json())]
 
     return Stage("gate", topics.raw, handle)

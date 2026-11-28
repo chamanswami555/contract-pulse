@@ -107,9 +107,11 @@ class TripMatcher:
     def add_trips(self, trips: list[Trip]) -> None:
         """Take more planned trips, for example the plan of the next day.
 
-        They must be later than the trips each bus already has. A trip that is
-        already known is skipped, so the same plan can be given twice.
+        A trip that is already known is skipped, so the same plan can be
+        given twice. The plans can come in any order: the trips of a bus
+        are kept in the order of their planned starts.
         """
+        touched: set[str] = set()
         for trip in sorted(trips, key=lambda t: (t.scheduled_start_ms, t.trip_id)):
             if trip.trip_id in self._states:
                 continue
@@ -120,7 +122,10 @@ class TripMatcher:
             ):
                 state.departed = state.result_sent = True  # nobody watched this start
             self._states[trip.trip_id] = state
-            self._queue_by_bus.setdefault(trip.bus_id, []).append(state)
+            queue = self._queue_by_bus.setdefault(trip.bus_id, [])
+            if queue and queue[-1].trip.scheduled_start_ms > trip.scheduled_start_ms:
+                touched.add(trip.bus_id)
+            queue.append(state)
             self._next_by_bus.setdefault(trip.bus_id, 0)
             start = trip.scheduled_start_ms
             heapq.heappush(self._warn_timers, (start + self._warn_after_ms, trip.trip_id))
@@ -129,6 +134,12 @@ class TripMatcher:
                 heapq.heappush(
                     self._arrival_timers, (self._arrival_deadline_ms(trip), trip.trip_id)
                 )
+
+        for bus_id in touched:
+            self._queue_by_bus[bus_id].sort(
+                key=lambda s: (s.trip.scheduled_start_ms, s.trip.trip_id)
+            )
+            self._next_by_bus[bus_id] = 0  # the next call looks for the current trip again
 
     @property
     def watermark_ms(self) -> int:

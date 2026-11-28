@@ -9,7 +9,8 @@ import pytest
 
 from contract_pulse.config import ROLES, ConfigError, load_settings, required_topics
 from contract_pulse.contract import Contract
-from contract_pulse.events import KpiState, TripEvent, from_json
+from contract_pulse.events import KpiState, Position, Rejected, TripEvent, from_json
+from contract_pulse.gate import Gate
 from contract_pulse.pipeline import LocalPipeline
 from contract_pulse.scenario import Scenario
 from contract_pulse.simulator import Simulator, sim_time_after
@@ -203,3 +204,46 @@ def test_a_restart_of_every_block_counts_no_trip_twice(
     # and the same trips come a second time.
     again = facts_of(start, start + HOUR_MS, len(before))
     assert set(start_results(again)) & set(start_results(before))
+
+
+def lines_at(scenario: Scenario, day: int, second: int) -> dict[str, str]:
+    """One raw packet line for each device, in the 10 seconds from `second` of 06:00 of a day."""
+    start = scenario.day_start_ms(day) + 6 * HOUR_MS + second * 1000
+    return {imei: line for _ts, imei, line in Simulator(scenario).packets(start, start + 10_000)}
+
+
+def test_one_device_with_a_clock_far_ahead_cannot_move_the_time_of_the_stream(
+    scenario: Scenario,
+) -> None:
+    gate = Gate(scenario)
+    now, future = lines_at(scenario, 0, 0), lines_at(scenario, 3, 0)
+    devices = sorted(now)
+    for imei in devices:
+        assert isinstance(gate.process(now[imei]), Position)
+    first = gate.process(future[devices[0]])
+    assert isinstance(first, Rejected) and first.reason == "clock_ahead"
+    # The fleet goes on, and that device too when its clock is right again.
+    later = lines_at(scenario, 0, 10)
+    assert all(isinstance(gate.process(later[imei]), Position) for imei in devices)
+    # Its wrong time alone never becomes the time of the fleet, however often it comes.
+    again = gate.process(lines_at(scenario, 3, 10)[devices[0]])
+    assert isinstance(again, Rejected) and again.reason == "clock_ahead"
+
+
+def test_three_devices_that_agree_on_a_new_time_move_the_stream(scenario: Scenario) -> None:
+    """After a night without data the whole fleet reports the next day. That is no fault."""
+    gate = Gate(scenario)
+    now, next_day = lines_at(scenario, 0, 0), lines_at(scenario, 1, 0)
+    devices = sorted(now)
+    for imei in devices:
+        gate.process(now[imei])
+    kinds = [type(gate.process(next_day[imei])).__name__ for imei in devices[:5]]
+    assert kinds == ["Rejected", "Rejected", "Position", "Position", "Position"]
+
+
+def test_a_clean_packet_keeps_the_key_of_its_raw_packet(scenario: Scenario) -> None:
+    topics = load_settings(ENV).topics
+    stage = gate_stage(scenario, topics)
+    imei, line = next(iter(lines_at(scenario, 0, 0).items()))
+    (clean,) = stage.handle(Message(topics.raw, imei, line))
+    assert (clean.topic, clean.key) == (topics.clean, imei)

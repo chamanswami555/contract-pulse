@@ -380,3 +380,17 @@ def test_a_bus_silent_through_the_whole_watch_and_then_on_the_road_gets_no_resul
     after = [position("B1", s, AWAY, 22) for s in range(310, 400, 10)]
     events = feed(m, [position("B1", -200, AWAY, 0), *clock(300), *after])
     assert events == []
+
+
+def test_plans_can_come_in_any_order() -> None:
+    """The plan of a later day comes first. The trips of the bus stay in time order."""
+    day = 86_400_000
+    tomorrow = Trip("T9", "B1", "R1", "D1", True, START + day, START + day + 2_400_000, ORIGIN, FAR)
+    m = matcher([tomorrow])
+    m.add_trips([trip(1, "B1", START)])
+    events = feed(m, [position("B1", -30, AT_STOP, 0), position("B1", 20, AWAY, 22)])
+    assert kinds(events) == [("T1", "start_result", True)]
+    # And tomorrow's trip is still matched in its turn.
+    at = day // 1000
+    events = feed(m, [position("B1", at - 30, AT_STOP, 0), position("B1", at + 15, AWAY, 22)])
+    assert kinds(events) == [("T9", "start_result", True)]

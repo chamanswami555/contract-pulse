@@ -17,11 +17,20 @@ from contract_pulse.scenario import Scenario
 MAX_RAW_KEPT = 256
 
 
+# A packet with a time more than this ahead of the newest time of the fleet is held back,
+# until this many devices say the same. One device with a wrong clock cannot move the
+# time of the stream. A whole fleet after a night without data can.
+AHEAD_LIMIT_MS = 600_000
+AHEAD_QUORUM = 3
+
+
 class Gate:
     def __init__(self, scenario: Scenario, *, remember_per_device: int = 512) -> None:
         self._bus_by_imei = {bus.imei: bus for bus in scenario.buses}
         self._remember = remember_per_device
         self._seen: dict[str, OrderedDict[tuple[int, int], None]] = {}
+        self._fleet_newest_ms = 0
+        self._ahead: set[str] = set()  # devices that report a time far ahead of the fleet
 
     def process(self, raw: str) -> Position | Rejected:
         try:
@@ -34,6 +43,15 @@ class Gate:
             return self._reject(raw, "unknown_device", "")
         if bus.registration != packet.registration:
             return self._reject(raw, "registration_mismatch", "")
+
+        if self._fleet_newest_ms and packet.ts_ms > self._fleet_newest_ms + AHEAD_LIMIT_MS:
+            self._ahead.add(packet.imei)
+            if len(self._ahead) < AHEAD_QUORUM:
+                return self._reject(raw, "clock_ahead", "")
+            self._ahead.clear()  # enough devices agree: the time has really moved
+        else:
+            self._ahead.discard(packet.imei)
+        self._fleet_newest_ms = max(self._fleet_newest_ms, packet.ts_ms)
 
         seen = self._seen.setdefault(packet.imei, OrderedDict())
         key = (packet.ts_ms, packet.seq)
