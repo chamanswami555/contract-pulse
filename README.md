@@ -29,6 +29,11 @@ It reads the same stream of positions, live, and shows the money while there
 is still time to act: how much the depot would lose if the month closed now,
 which bus is about to cause the next loss, and the clause behind every rupee.
 
+So the depot can act, not only look. It gets the bus out, or sends the standby
+bus, and the money is kept. And it asks why at that minute, when the answer
+is still there: the driver, the mechanic, the electrician, the tyre, the
+cleaning.
+
 Think of a taxi meter. You see the fare while you ride, not in a bill at the
 end of the month. Contract Pulse is that meter for contract penalties.
 
