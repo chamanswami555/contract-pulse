@@ -6,6 +6,9 @@ import asyncio
 import base64
 import hashlib
 import json
+import shutil
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,6 +28,8 @@ from contract_pulse.stages import Message
 from contract_pulse.web import Picture, create_app, sse_events
 
 HOUR_MS = 3_600_000
+TESTS = Path(__file__).parent
+STATIC = TESTS.parent / "src" / "contract_pulse" / "static"
 TOKEN = "a-test-token-of-24-chars"
 
 
@@ -513,3 +518,64 @@ def test_the_board_counts_what_the_gate_refused_by_reason(scenario: Scenario) ->
         board.apply(gate.process(raw))
     assert board.snapshot()["pipeline"]["refused"] == {"bad_frame": 2, "too_long": 1}
     assert board.snapshot()["pipeline"]["positions"] == 0
+
+
+def test_the_page_script_draws_a_filled_picture_without_an_error(
+    contract: Contract, scenario: Scenario, tmp_path: Path
+) -> None:
+    """The script of the screen runs in Node against a small stand-in for a browser.
+
+    It gets real answers of the routes: a morning with late starts, starts in time after a
+    warning and refused packets, and then, as a message of the stream, a moment with open
+    warnings. Every list must be drawn, and nothing may go to the error console.
+    """
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is not installed")
+    board, _ = morning_board(contract, scenario)
+    gate = Gate(scenario)
+    for raw in ('{"vehicleId":"X1","speed":22.4}', '{"vehicleId":"X2","speed":30.1}'):
+        board.apply(gate.process(raw))
+    web = client(board, contract, scenario, [], TOKEN)
+    state = web.get("/api/state").json()
+    kinds = {alert["severity"] for alert in state["alerts"]}
+    assert {"loss", "saved"} <= kinds  # the picture has both kinds of row to draw
+
+    early = Board(scenario.utc_offset_minutes)
+    pipeline = LocalPipeline(contract, scenario)
+    day = scenario.day_start_ms()
+    for _ts, _imei, line in pipeline.simulator.packets(
+        day + int(5.9 * HOUR_MS), day + 6 * HOUR_MS + 13 * 60_000
+    ):
+        for out in pipeline.feed(line):
+            early.apply(out)
+    later = early.snapshot()
+    assert len(later["open_warnings"]) == 2
+
+    files = {"meta": web.get("/api/meta").json(), "state": state, "later": later}
+    for name, content in files.items():
+        (tmp_path / f"{name}.json").write_text(json.dumps(content))
+    done = subprocess.run(
+        [
+            node,
+            str(TESTS / "page_harness.js"),
+            str(STATIC / "app.js"),
+            str(STATIC / "index.html"),
+            *(str(tmp_path / f"{name}.json") for name in files),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    drawn = json.loads(done.stdout)
+    assert drawn["problems"] == [], drawn["problems"]
+    rows = sum(1 for alert in state["alerts"] if alert["severity"] != "warning")
+    assert drawn["after_first"]["event_rows"] == min(14, rows)
+    assert drawn["after_first"]["first_event"] != ""
+    assert drawn["after_first"]["rule_rows"] == len(state["summary"]["items"])
+    assert "Refused by the gate: 2 not in the packet format" in drawn["after_first"]["gate"]
+    assert drawn["queue_items"] == 2
+    assert drawn["status"] == "Live, synthetic data"
+    assert drawn["stream_url"] == "/some-prefix/api/stream"
