@@ -16,8 +16,12 @@ kilometre. The contract has rules, and each rule has money on it. One rule:
 
 Every bus sends its position every few seconds. The city counts the late
 buses from this data and cuts the money from the bill of the month. The
-company sees the cut when the bill comes. Then nobody can change it, and it
-is hard to find the root cause: which bus, which route, and why.
+company sees the cut when the bill comes. Then nobody can change it.
+
+And the bill is one number. A bus is late for many reasons: the driver did
+not come, the mechanic or the electrician did not finish a repair, a tyre was
+not fitted, the bus was not cleaned. Weeks later nobody can say which bus,
+which route, and which of these reasons lost the money.
 
 ## What Contract Pulse does
 

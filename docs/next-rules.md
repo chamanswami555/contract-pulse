@@ -96,8 +96,11 @@ classification and causes"):
 | Other | a bus blocked in the garage, a bus discharged on the route, a defective GPS, **a reason that is unknown or in doubt** | yes |
 | Traffic | congestion, an accident with no fault of the driver | no |
 
-So a loss with no recorded reason is charged. The next step: when a warning
-comes up, the depot chooses the cause from this list. The screen then adds up
+So a loss with no recorded reason is charged. In a depot the reasons have
+owners: the duty officer for a driver who did not come, the mechanic and the
+electrician for a repair that was not finished, the tyre fitter, the cleaning
+crew for a bus that was not ready. The next step: when a warning comes up, the
+depot chooses the cause from this list. The screen then adds up
 the money for each cause, each route and each shift: how much the month lost
 to missing drivers, how much to buses that were not ready, and where the depot
 manager must act first. For a traffic cause the positions of the bus are the
