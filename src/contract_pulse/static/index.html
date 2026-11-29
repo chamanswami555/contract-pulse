@@ -116,6 +116,44 @@
     <p class="events__empty" id="events-empty">No late start and no start in time after a warning yet today. Each one is listed here with its money.</p>
   </section>
 
+  <section class="where" aria-labelledby="where-title">
+    <h2 id="where-title">Where the money went today</h2>
+    <p class="where__lede">The late starts and the overspeeding of today, by route and by bus. The stream shows where the money is lost. It does not show why: the cause is for the depot to record.</p>
+    <div class="split where__tables" id="where-tables" hidden>
+      <div class="table-wrap">
+        <table>
+          <caption class="visually-hidden">The money of today by route</caption>
+          <thead>
+            <tr>
+              <th scope="col">Route</th>
+              <th scope="col" class="num">Late starts</th>
+              <th scope="col" class="num">Their cost</th>
+              <th scope="col" class="num">Left in time</th>
+              <th scope="col" class="num">Money kept</th>
+              <th scope="col" class="num">Too fast</th>
+            </tr>
+          </thead>
+          <tbody id="where-routes"></tbody>
+        </table>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <caption class="visually-hidden">The buses that cost the most today</caption>
+          <thead>
+            <tr>
+              <th scope="col">Bus, most cost first</th>
+              <th scope="col" class="num">Late starts</th>
+              <th scope="col" class="num">Too fast</th>
+              <th scope="col" class="num">Cost today</th>
+            </tr>
+          </thead>
+          <tbody id="where-buses"></tbody>
+        </table>
+      </div>
+    </div>
+    <p class="events__empty" id="where-empty">No late start and no overspeeding yet today.</p>
+  </section>
+
   <section class="pipe" aria-labelledby="pipe-title">
     <h2 id="pipe-title">The pipeline behind this screen</h2>
     <p class="pipe__lede">Five blocks on Condense, joined only by Kafka topics. No block is told about a fault: every figure above is worked out from the location packets of the buses.</p>

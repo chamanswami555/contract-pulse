@@ -197,6 +197,10 @@ td.events__why { color: var(--color-ink-2); min-width: 22ch; }
 tr[data-new] td { background: var(--color-paper-2); }
 .events__empty { margin-top: var(--space-md); color: var(--color-ink-2); font-size: var(--text-sm); }
 
+/* Where the money of the day went */
+.where__lede { margin-top: var(--space-xs); color: var(--color-ink-2); max-width: 75ch; }
+.where__tables { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+
 /* The pipeline, and how to read the screen */
 .pipe__lede { margin: 0; padding: var(--space-md) var(--space-lg); color: var(--color-ink-2); background: var(--color-paper-2); border-inline: var(--rule-hair) solid var(--color-rule); }
 /* One card with five columns: the gap of one hairline lets the ground of the list show as the lines. */

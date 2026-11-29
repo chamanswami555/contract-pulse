@@ -138,6 +138,9 @@ async function main() {
     event_rows: document.getElementById("events-body").children.length,
     rule_rows: document.getElementById("rules-body").children.length,
     gate: document.getElementById("pipe-positions").textContent,
+    where_routes: document.getElementById("where-routes").children.length,
+    where_buses: document.getElementById("where-buses").children.length,
+    where_hidden: document.getElementById("where-tables").hidden,
     first_event: textOf(document.getElementById("events-body").children[0]),
   };
   if (streams.length !== 1) problems.push(`expected one stream, found ${streams.length}`);

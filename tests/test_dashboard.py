@@ -18,7 +18,7 @@ from contract_pulse.board import Board
 from contract_pulse.contract import Contract
 from contract_pulse.dashboard import feed_board
 from contract_pulse.engine import Engine
-from contract_pulse.events import MoneySummary, Position, TripEvent
+from contract_pulse.events import Alert, MoneySummary, Position, TripEvent
 from contract_pulse.gate import Gate
 from contract_pulse.pipeline import LocalPipeline
 from contract_pulse.runner import run_simulator
@@ -576,6 +576,57 @@ def test_the_page_script_draws_a_filled_picture_without_an_error(
     assert drawn["after_first"]["first_event"] != ""
     assert drawn["after_first"]["rule_rows"] == len(state["summary"]["items"])
     assert "Refused by the gate: 2 not in the packet format" in drawn["after_first"]["gate"]
+    assert drawn["after_first"]["where_routes"] == len(state["where"]["routes"]) > 0
+    assert drawn["after_first"]["where_buses"] == len(state["where"]["buses"]) > 0
+    assert drawn["after_first"]["where_hidden"] is False
     assert drawn["queue_items"] == 2
     assert drawn["status"] == "Live, synthetic data"
     assert drawn["stream_url"] == "/some-prefix/api/stream"
+
+
+def test_the_money_of_the_day_is_also_shown_by_route_and_by_bus(
+    morning: tuple[Board, LocalPipeline],
+) -> None:
+    board, _ = morning
+    shot = board.snapshot()
+    routes, buses = shot["where"]["routes"], shot["where"]["buses"]
+    today = shot["today"]
+    # The rows of the routes add up to the figures of the day: nothing is counted twice or lost.
+    assert sum(row["late"] for row in routes) == today["late"]
+    assert sum(row["late_paise"] for row in routes) == today["loss_paise"]
+    assert sum(row["saved"] for row in routes) == today["saved"]
+    assert sum(row["saved_paise"] for row in routes) == today["saved_paise"]
+    assert sum(row["speed"] for row in routes) == today["infractions"]
+    assert today["late"] > 0 and today["saved"] > 0
+    # The buses are those that cost money today, the most costly first, five at most.
+    costs = [row["late_paise"] + row["speed_paise"] for row in buses]
+    assert 0 < len(buses) <= 5
+    assert costs == sorted(costs, reverse=True) and min(costs) > 0
+
+
+def test_a_new_day_starts_the_tables_by_route_and_by_bus_again(
+    contract: Contract, scenario: Scenario
+) -> None:
+    board, _ = morning_board(contract, scenario)
+    assert len(board.snapshot()["where"]["routes"]) > 1
+    board.apply(
+        Alert(
+            event_id="next-day:alert",
+            severity="loss",
+            depot_id="D1",
+            ts_ms=scenario.day_start_ms(1) + 7 * HOUR_MS,
+            title="Late start",
+            money_at_risk_paise=74_500,
+            deadline_ms=None,
+            action="",
+            trip_id="next-day-trip",
+            bus_id="EB-001",
+            route_id="R1",
+            clause="20.4",
+            cause_event_id="next-day:cause",
+        )
+    )
+    where = board.snapshot()["where"]
+    assert [row["route_id"] for row in where["routes"]] == ["R1"]
+    assert where["routes"][0]["late"] == 1 and where["routes"][0]["late_paise"] == 74_500
+    assert [row["bus_id"] for row in where["buses"]] == ["EB-001"]

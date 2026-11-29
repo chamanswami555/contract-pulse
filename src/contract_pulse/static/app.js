@@ -323,6 +323,42 @@ function drawEvents(alerts) {
   byId("events").hidden = rows.length === 0;
 }
 
+// ---- Where the money of the day went: by route, and the buses that cost the most ----
+
+function drawWhere(where) {
+  if (!where) return;
+  const cell = (label, text, className = "") => {
+    const td = element("td", className, text);
+    td.dataset.label = label;
+    return td;
+  };
+  byId("where-routes").replaceChildren(...where.routes.map((route) => {
+    const row = document.createElement("tr");
+    row.append(
+      cell("", `Route ${route.route_id}`, "events__what"),
+      cell("Late starts", whole(route.late), "num"),
+      cell("Their cost", money(route.late_paise), "num"),
+      cell("Left in time", whole(route.saved), "num"),
+      cell("Money kept", money(route.saved_paise), "num"),
+      cell("Too fast", whole(route.speed), "num"),
+    );
+    return row;
+  }));
+  byId("where-buses").replaceChildren(...where.buses.map((bus) => {
+    const row = document.createElement("tr");
+    row.append(
+      cell("", `Bus ${bus.bus_id}`, "events__what"),
+      cell("Late starts", whole(bus.late), "num"),
+      cell("Too fast", whole(bus.speed), "num"),
+      cell("Cost today", money(bus.late_paise + bus.speed_paise), "num"),
+    );
+    return row;
+  }));
+  const any = where.routes.length > 0;
+  byId("where-tables").hidden = !any;
+  byId("where-empty").hidden = any;
+}
+
 // ---- The pipeline strip: what this page took from the topics ----
 
 const REFUSED_WORDS = {
@@ -382,6 +418,7 @@ function render(snapshot) {
   drawChart(snapshot.history);
   drawTape(snapshot.tape, snapshot.starts);
   drawEvents(snapshot.alerts);
+  drawWhere(snapshot.where);
 }
 
 // ---- The demo control ----

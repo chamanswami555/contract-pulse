@@ -27,6 +27,8 @@ MAX_ALERTS = 30
 MAX_TAPE = 180
 DAY_MS = 86_400_000
 MAX_LEDGER = 40
+MAX_COSTLY_BUSES = 5
+TALLY_FIELDS = ("late", "late_paise", "saved", "saved_paise", "speed", "speed_paise")
 # One point of the day's chart for each five minutes: about 220 points for a day of service.
 MAX_HISTORY = 400
 HISTORY_BUCKET_MS = 300_000
@@ -37,6 +39,11 @@ WARNING_GRACE_MS = 120_000
 def _order(state: KpiState) -> tuple[str, int]:
     """Which of two states of a rule is the newer one: later month, then more trips."""
     return (state.month, state.trips_due)
+
+
+def _cost(row: dict[str, int]) -> int:
+    """What a route or a bus cost today: its late starts and its overspeeding."""
+    return row["late_paise"] + row["speed_paise"]
 
 
 class Board:
@@ -54,6 +61,9 @@ class Board:
         self._history: deque[tuple[int, int]] = deque(maxlen=MAX_HISTORY)  # (time, total)
         self._counts: Counter[str] = Counter()  # messages taken, by kind
         self._refused: Counter[str] = Counter()  # packets the gate refused, by reason
+        # The money of the day by place: route -> counts and paise, bus -> the same.
+        self._by_route: dict[str, dict[str, int]] = {}
+        self._by_bus: dict[str, dict[str, int]] = {}
         self._last_window: DataWindow | None = None
         self._no_data = 0
         self._open_warnings: dict[str, Alert] = {}
@@ -121,6 +131,8 @@ class Board:
             self._warnings = self._saved = self._late = self._no_data = 0
             self._saved_paise = self._loss_paise = 0
             self._infractions = self._infraction_paise = 0
+            self._by_route.clear()
+            self._by_bus.clear()
         return True
 
     def _on_trip_event(self, event: TripEvent) -> None:
@@ -200,6 +212,7 @@ class Board:
         elif alert.severity == "saved":
             self._saved += 1
             self._saved_paise += alert.money_at_risk_paise
+            self._tally(alert, "saved")
             self._open_warnings.pop(alert.trip_id, None)
             self._bus_flag.pop(alert.bus_id, None)
         elif alert.severity == "unknown":  # the warned bus went silent: no result
@@ -209,11 +222,29 @@ class Board:
         elif alert.severity in ("loss", "notice") and alert.rule_id == "overspeed":
             self._infractions += 1
             self._infraction_paise += alert.money_at_risk_paise
+            self._tally(alert, "speed")
         elif alert.severity in ("loss", "notice"):
             self._late += 1
             self._loss_paise += alert.money_at_risk_paise
+            self._tally(alert, "late")
             self._open_warnings.pop(alert.trip_id, None)
             self._bus_flag[alert.bus_id] = "late"
+
+    def _tally(self, alert: Alert, kind: str) -> None:
+        """Add one alert of the day to its route and to its bus."""
+        for store, key in ((self._by_route, alert.route_id), (self._by_bus, alert.bus_id)):
+            if not key:
+                continue
+            row = store.setdefault(key, dict.fromkeys(TALLY_FIELDS, 0))
+            row[kind] += 1
+            row[f"{kind}_paise"] += alert.money_at_risk_paise
+
+    def _where(self) -> dict[str, list[dict[str, Any]]]:
+        """Every route of the day, and the buses that cost the most today."""
+        routes = [{"route_id": key, **row} for key, row in sorted(self._by_route.items())]
+        ranked = sorted(self._by_bus.items(), key=lambda item: (-_cost(item[1]), item[0]))
+        costly = [{"bus_id": key, **row} for key, row in ranked if _cost(row) > 0]
+        return {"routes": routes, "buses": costly[:MAX_COSTLY_BUSES]}
 
     def _drop_old_warnings(self) -> None:
         """A warning is about the minutes before a deadline. Long after it, it is not news.
@@ -260,6 +291,7 @@ class Board:
                     )
                 ],
                 "alerts": [alert.to_dict() for alert in self._alerts],
+                "where": self._where(),
                 "pipeline": {
                     "positions": self._counts[Position.TYPE],
                     "refused": dict(sorted(self._refused.items())),

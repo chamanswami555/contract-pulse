@@ -82,7 +82,7 @@ You need [uv](https://docs.astral.sh/uv/). No broker and no account is needed.
 git clone https://github.com/chamanswami555/contract-pulse.git
 cd contract-pulse
 uv sync
-uv run pytest                    # 217 tests
+uv run pytest                    # 219 tests
 uv run contract-pulse preview    # the screen on http://127.0.0.1:8080/
 ```
 
@@ -90,7 +90,7 @@ uv run contract-pulse preview    # the screen on http://127.0.0.1:8080/
 
 - Built inside the 48 hours of the hackathon: the first commit is from 28
   November 2026, 01:27 IST.
-- 217 automatic tests, from one block alone to whole simulated days. One of them runs the script of the screen.
+- 219 automatic tests, from one block alone to whole simulated days. One of them runs the script of the screen.
 - 73 small wrong changes were put into the rules, one at a time. A test
   failed for each of them.
 - It runs live on Condense. It was updated two times while it ran, and no
