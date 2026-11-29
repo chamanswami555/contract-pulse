@@ -72,3 +72,26 @@ are files. What is missing: the trip matcher and the contract engine hold
 the plan and the counts of one depot only. They would keep them for each
 depot id, with the contract file of its city, and the screen would get the
 chooser.
+
+## 6. The cause behind each loss
+
+Today the screen says which bus, which route, which minute, which clause and
+how much money. It does not say why the bus was late. The positions cannot
+show that.
+
+The tender sorts the causes itself (Schedule S, "Lost kilometerage
+classification and causes"):
+
+| Class in the tender | Examples in the tender | Charged? |
+|---|---|---|
+| Staff | not enough staff, sickness, a driver suspended with no replacement | yes |
+| Mechanical | not enough buses, a bus that is not serviceable, a breakdown on the route | yes |
+| Other | a bus blocked in the garage, a bus discharged on the route, a defective GPS, **a reason that is unknown or in doubt** | yes |
+| Traffic | congestion, an accident with no fault of the driver | no |
+
+So a loss with no recorded reason is charged. The next step: when a warning
+comes up, the depot chooses the cause from this list. The screen then adds up
+the money for each cause, each route and each shift: how much the month lost
+to missing drivers, how much to buses that were not ready, and where the depot
+manager must act first. For a traffic cause the positions of the bus are the
+proof that it is not to be charged.
