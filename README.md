@@ -48,6 +48,10 @@ carries it through five blocks. Python does the checks and the money. One
 file, [`contracts/ebus-gcc.toml`](contracts/ebus-gcc.toml), holds the
 contract: four rules of a public bus tender, with their clause numbers.
 
+A sixth block is the Data Simulator from the Condense Library. It plays a
+device of another make that sends its own messages into the same topic. The
+gate refuses each one with a reason, and the screen counts them.
+
 The figures are safe to trust: a bus is called late only with proof in the
 data, a silent device is never a late bus, and a block that starts again
 counts no trip twice.

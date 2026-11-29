@@ -46,6 +46,15 @@ of memory.
    variable `CP_SIM_EPOCH`. From then on a simulator that starts again goes
    on at the right simulated time.
 
+7. Optional, a device of another make: in the Library, deploy the Data
+   Simulator (type Telematics, interval 5000 ms) with the raw topic as its
+   Output Topic and the same broker sign-in. Its messages are not in the
+   packet format of the fleet. The gate refuses each one with the reason
+   `bad_frame` and writes it to the rejected topic; the screen counts them.
+   On the running pipeline this block is named `cp-other-device` (since 29
+   November 2026; the screenshot above is from the day before and shows
+   the five blocks of our own).
+
 To update a running pipeline, start the engine again before the trip matcher.
 
 ## Variables
