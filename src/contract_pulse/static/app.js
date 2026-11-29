@@ -299,15 +299,15 @@ function drawEvents(alerts) {
   body.replaceChildren(...rows.map((alert) => {
     const row = document.createElement("tr");
     if (seenBefore.size > 0 && !seenBefore.has(alert.event_id)) row.dataset.new = "";
+    const whatWord = alert.severity === "unknown"
+      ? EVENT_WORDS.unknown
+      : RULE_WORDS[alert.rule_id] || EVENT_WORDS[alert.severity];
     const what = cell("", "", "events__what");
     const swatch = element("span", `swatch ${EVENT_SWATCH[alert.severity]}`);
     swatch.setAttribute("aria-hidden", "true");
-    what.append(swatch, document.createTextNode(what_word));
+    what.append(swatch, document.createTextNode(whatWord));
     const sign = alert.severity === "saved" ? "kept " : "+";
     const amount = alert.severity === "unknown" ? "no result" : `${sign}${money(alert.money_at_risk_paise)}`;
-    const what_word = alert.severity === "unknown"
-      ? EVENT_WORDS.unknown
-      : RULE_WORDS[alert.rule_id] || EVENT_WORDS[alert.severity];
     row.append(
       cell("Time", clock(alert.ts_ms), "num"),
       what,
