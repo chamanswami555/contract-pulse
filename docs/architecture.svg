@@ -35,7 +35,7 @@
   <rect width="1600" height="900" fill="#f8f9f9"/>
 
   <text class="title" x="60" y="82">Contract Pulse: the pipeline on Condense</text>
-  <text class="sub" x="60" y="116">Live contract money at risk for a bus depot, from the vehicle data stream. Five blocks, eight Kafka topics, no database.</text>
+  <text class="sub" x="60" y="116">Live contract money at risk for a bus depot, from the vehicle data stream. Five blocks of our own, one Library connector, eight Kafka topics, no database.</text>
 
   <!-- side path: what the dashboard also reads -->
   <path class="side" d="M475 230 V186 H1450 V228" marker-end="url(#arrow-grey)"/>
@@ -98,6 +98,12 @@
 
   <!-- rejected packets -->
   <path class="side" d="M475 380 V438" marker-end="url(#arrow-grey)"/>
+  <!-- the sixth block: a ready connector of the Library, as a device of another make -->
+  <rect class="box" x="190" y="420" width="172" height="92" rx="8"/>
+  <text class="name" x="204" y="450">Data Simulator</text>
+  <text class="kind" x="204" y="470">Condense Library, Input</text>
+  <text class="what" x="204" y="494">a device of another make</text>
+  <path class="side" d="M312 420 V310" marker-end="url(#arrow-grey)"/>
   <rect class="store" x="375" y="440" width="200" height="62" rx="8"/>
   <text class="topic" x="475" y="466" text-anchor="middle">telemetry_rejected</text>
   <text class="note" x="475" y="488" text-anchor="middle">bad packets, with a reason</text>
