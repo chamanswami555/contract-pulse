@@ -337,6 +337,11 @@ On the running pipeline, measured from outside on 28 November 2026 (version
 - The simulator was started again: the simulated time went on.
 - A fault was put in from the screen (route R3, three buses): the three
   buses came up at risk and then as late starts.
+- Memory, read by the assistant of the platform on 29 November 2026 at 11:45
+  and again at 16:40: trip matcher 654 MiB both times, contract engine 181
+  MiB both times, gate 37 and 36 MiB, dashboard 94 and 95 MiB. So the blocks
+  did not grow in five hours (50 simulated hours). In a local run the trip
+  matcher keeps 1,640 more trip records for each simulated day.
 
 ## 10. Limits
 
