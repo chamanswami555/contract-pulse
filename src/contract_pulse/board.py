@@ -19,6 +19,7 @@ from contract_pulse.events import (
     LedgerEntry,
     MoneySummary,
     Position,
+    Rejected,
     TripEvent,
 )
 
@@ -52,6 +53,7 @@ class Board:
         self._ledger: deque[LedgerEntry] = deque(maxlen=MAX_LEDGER)
         self._history: deque[tuple[int, int]] = deque(maxlen=MAX_HISTORY)  # (time, total)
         self._counts: Counter[str] = Counter()  # messages taken, by kind
+        self._refused: Counter[str] = Counter()  # packets the gate refused, by reason
         self._last_window: DataWindow | None = None
         self._no_data = 0
         self._open_warnings: dict[str, Alert] = {}
@@ -90,6 +92,8 @@ class Board:
                 self._on_trip_event(event)
             elif isinstance(event, MoneySummary):
                 self._on_summary(event)
+            elif isinstance(event, Rejected):
+                self._refused[event.reason] += 1
             elif isinstance(event, DataWindow):
                 if self._last_window is None or event.end_ms >= self._last_window.end_ms:
                     self._last_window = event
@@ -258,6 +262,7 @@ class Board:
                 "alerts": [alert.to_dict() for alert in self._alerts],
                 "pipeline": {
                     "positions": self._counts[Position.TYPE],
+                    "refused": dict(sorted(self._refused.items())),
                     "trip_facts": self._counts[TripEvent.TYPE],
                     "data_windows": self._counts[DataWindow.TYPE],
                     "money_messages": self._counts[KpiState.TYPE] + self._counts[MoneySummary.TYPE],

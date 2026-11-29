@@ -117,7 +117,13 @@ def serve(
     topics = settings.topics
     sources: list[Source] = [
         KafkaSource(kafka, topic, settings.group, replay=True)
-        for topic in (topics.trip_events, topics.money_state, topics.money_ledger, topics.alerts)
+        for topic in (
+            topics.trip_events,
+            topics.money_state,
+            topics.money_ledger,
+            topics.alerts,
+            topics.rejected,
+        )
     ]
     sources.append(KafkaSource(kafka, topics.clean, settings.group, replay=True, from_end=True))
 

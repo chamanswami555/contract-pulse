@@ -187,6 +187,7 @@ def required_topics(role: str, topics: Topics) -> tuple[str, ...]:
         "engine": (topics.trip_events, topics.money_state, topics.money_ledger, topics.alerts),
         "dashboard": (
             topics.clean,
+            topics.rejected,
             topics.trip_events,
             topics.money_state,
             topics.money_ledger,

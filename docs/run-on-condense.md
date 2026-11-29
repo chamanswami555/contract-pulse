@@ -15,6 +15,16 @@ The three published applications behind them, all on version 0.4.0:
 
 ![The three published applications on Condense: cp-simulator as Input Connector, cp-stage as Transform and cp-dashboard as Output Connector, each on version 0.4.0](applications.png)
 
+Vapr, the assistant of the platform, was asked for the details of the current
+pipeline (29 November 2026). It reads the five nodes, and what each one uses:
+
+<img src="vapr-overview.png" alt="The answer of Vapr: pipeline overview Contract Pulse, 5 nodes (1 Input, 3 Transforms, 1 Output), no edges defined" width="520">
+
+<img src="vapr-pods.png" alt="The answer of Vapr: the pod of each of the five nodes with its CPU and memory; together 35 millicores and about 1 GB" width="620">
+
+At that moment the whole pipeline used 35 millicores of CPU and about 1 GB
+of memory.
+
 ## Steps
 
 1. Create the eight topics of a run in the Kafka dashboard. With the prefix

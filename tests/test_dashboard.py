@@ -502,3 +502,14 @@ def test_the_page_is_one_document_that_works_under_any_path_prefix(
         digest = base64.b64encode(hashlib.sha256(block.encode()).digest()).decode()
         assert f"{kind} 'sha256-{digest}'" in policy
     assert "unsafe-inline" not in policy
+
+
+def test_the_board_counts_what_the_gate_refused_by_reason(scenario: Scenario) -> None:
+    board = Board(scenario.utc_offset_minutes)
+    gate = Gate(scenario)
+    # A telematics message of another source: valid JSON, but not a packet of this fleet.
+    foreign = '{"deviceId":"SIM-0001","timestamp":1795930000000,"latitude":12.97,"speed":41.2}'
+    for raw in (foreign, foreign + " ", "$" + "x" * 5000):
+        board.apply(gate.process(raw))
+    assert board.snapshot()["pipeline"]["refused"] == {"bad_frame": 2, "too_long": 1}
+    assert board.snapshot()["pipeline"]["positions"] == 0

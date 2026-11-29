@@ -325,9 +325,19 @@ function drawEvents(alerts) {
 
 // ---- The pipeline strip: what this page took from the topics ----
 
+const REFUSED_WORDS = {
+  bad_frame: "not in the packet format", duplicate: "sent twice", clock_ahead: "with a clock far ahead",
+  unknown_device: "from an unknown device", bad_checksum: "with a wrong checksum",
+};
+
 function drawPipeline(taken) {
   if (!taken) return;
-  byId("pipe-positions").textContent = `${whole(taken.positions)} positions read by this page since it started`;
+  const refused = Object.entries(taken.refused || {});
+  const refusedText = refused.length
+    ? `. Refused by the gate: ${refused.map(([reason, n]) => `${whole(n)} ${REFUSED_WORDS[reason] || reason.replaceAll("_", " ")}`).join(", ")}`
+    : "";
+  byId("pipe-positions").textContent =
+    `${whole(taken.positions)} positions read by this page since it started${refusedText}`;
   byId("pipe-facts").textContent =
     `${whole(taken.trip_facts)} trip facts and ${whole(taken.data_windows)} data counts of 5 minutes in the topic`;
   byId("pipe-money").textContent =

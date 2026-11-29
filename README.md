@@ -60,13 +60,13 @@ You need [uv](https://docs.astral.sh/uv/). No broker and no account is needed.
 git clone https://github.com/chamanswami555/contract-pulse.git
 cd contract-pulse
 uv sync
-uv run pytest                    # 215 tests
+uv run pytest                    # 216 tests
 uv run contract-pulse preview    # the screen on http://127.0.0.1:8080/
 ```
 
 ## How it was tested
 
-- 215 automatic tests, from one block alone to whole simulated days.
+- 216 automatic tests, from one block alone to whole simulated days.
 - 73 small wrong changes were put into the rules, one at a time. A test
   failed for each of them.
 - It runs live on Condense. It was updated two times while it ran, and no
