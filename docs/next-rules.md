@@ -56,6 +56,8 @@ cities, and each city has its own contract. The screen would then begin with
 a choice: the city, then the depot, and above them one figure for the whole
 company.
 
+![A tree: the bus operator at the top, three cities below it, three depots below the chosen city; depot 1 runs today in the demo and leads to the screen of today; the other cities and depots are the next step](depots.png)
+
 What is there already: every trip fact, money message, ledger entry and
 alert carries the id of its depot, and the contract and the deployment plan
 are files. What is missing: the trip matcher and the contract engine hold

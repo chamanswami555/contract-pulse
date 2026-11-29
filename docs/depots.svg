@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 800" width="1600" height="800" role="img" aria-labelledby="t d">
+  <title id="t">Next step: many depots in many cities</title>
+  <desc id="d">A tree. At the top the bus operator with one figure for all its depots. Below it three cities, each with its own contract file; city 2 is chosen. Below city 2 three depots. Depot 1 runs today in the demo and leads to the screen of today. The other cities and depots are the next step and are not built.</desc>
+  <defs>
+    <style>
+      text { font-family: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #17191c; }
+      .title { font-size: 34px; font-weight: 700; letter-spacing: -0.5px; }
+      .sub { font-size: 18px; fill: #666a70; }
+      .level { font-size: 15px; font-weight: 700; fill: #006fff; }
+      .name { font-size: 20px; font-weight: 700; text-anchor: middle; }
+      .what { font-size: 14px; fill: #4d5156; text-anchor: middle; }
+      .box { fill: #ffffff; stroke: #17191c; stroke-width: 1.5; }
+      .chosen { fill: #eef4ff; stroke: #006fff; stroke-width: 2; }
+      .next { fill: #ffffff; stroke: #9fa3a8; stroke-width: 1.5; stroke-dasharray: 7 5; }
+      .live { fill: #05142e; }
+      .on-dark { font-size: 20px; font-weight: 700; fill: #ffffff; text-anchor: middle; }
+      .on-dark-small { font-size: 14px; fill: #9fb4d8; text-anchor: middle; }
+      .line { stroke: #17191c; stroke-width: 1.5; fill: none; }
+      .line-next { stroke: #9fa3a8; stroke-width: 1.5; fill: none; stroke-dasharray: 7 5; }
+      .key { font-size: 14px; fill: #4d5156; }
+      .foot { font-size: 14px; fill: #666a70; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="800" fill="#f8f9f9"/>
+  <text class="title" x="40" y="72">Next step: many depots in many cities</text>
+  <text class="sub" x="40" y="106">Not built yet. Today the pipeline serves one depot. This is how the screen would begin: choose the city, then the depot.</text>
+
+  <!-- level labels -->
+  <text class="level" x="40" y="196">The company</text>
+  <text class="level" x="40" y="368">1. Choose the city</text>
+  <text class="level" x="40" y="552">2. Choose the depot</text>
+  <text class="level" x="40" y="704">3. The screen</text>
+
+  <!-- company -->
+  <rect class="box" x="650" y="150" width="300" height="80"/>
+  <text class="name" x="800" y="184">Bus operator</text>
+  <text class="what" x="800" y="210">one figure for all its depots</text>
+
+  <!-- company to cities -->
+  <path class="line" d="M800 230 V320"/>
+  <path class="line-next" d="M800 276 H400 V320"/>
+  <path class="line-next" d="M800 276 H1200 V320"/>
+
+  <!-- cities -->
+  <rect class="next" x="270" y="320" width="260" height="86"/>
+  <text class="name" x="400" y="356">City 1</text>
+  <text class="what" x="400" y="382">its own contract file</text>
+
+  <rect class="chosen" x="670" y="320" width="260" height="86"/>
+  <text class="name" x="800" y="356">City 2</text>
+  <text class="what" x="800" y="382">its own contract file</text>
+
+  <rect class="next" x="1070" y="320" width="260" height="86"/>
+  <text class="name" x="1200" y="356">City 3</text>
+  <text class="what" x="1200" y="382">its own contract file</text>
+
+  <!-- city 2 to depots -->
+  <path class="line" d="M800 406 V452 H400 V500"/>
+  <path class="line-next" d="M800 452 V500"/>
+  <path class="line-next" d="M800 452 H1200 V500"/>
+
+  <!-- depots -->
+  <rect class="live" x="270" y="500" width="260" height="90"/>
+  <text class="on-dark" x="400" y="538">Depot 1</text>
+  <text class="on-dark-small" x="400" y="564">runs today in the demo</text>
+
+  <rect class="next" x="670" y="500" width="260" height="90"/>
+  <text class="name" x="800" y="538">Depot 2</text>
+  <text class="what" x="800" y="564">its buses, its timetable</text>
+
+  <rect class="next" x="1070" y="500" width="260" height="90"/>
+  <text class="name" x="1200" y="538">Depot 3</text>
+  <text class="what" x="1200" y="564">its buses, its timetable</text>
+
+  <!-- depot 1 to the screen -->
+  <path class="line" d="M400 590 V660"/>
+  <rect class="box" x="270" y="660" width="520" height="80"/>
+  <text class="name" x="530" y="694">The screen of today</text>
+  <text class="what" x="530" y="720">money at risk, buses at risk, the clause behind every rupee</text>
+
+  <!-- key -->
+  <rect class="live" x="1070" y="664" width="34" height="22"/>
+  <text class="key" x="1116" y="681">runs today</text>
+  <rect class="next" x="1070" y="700" width="34" height="22"/>
+  <text class="key" x="1116" y="717">next step, not built</text>
+
+  <text class="foot" x="40" y="778">The trip facts and the money messages already carry the id of their depot. The trip matcher and the contract engine would keep their counts for each depot id.</text>
+</svg>

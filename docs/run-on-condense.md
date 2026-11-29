@@ -5,18 +5,21 @@ which of the five blocks a container is.
 
 ## The running pipeline
 
-The five blocks on the pipeline canvas of Condense, all running (screenshot
-of 28 November 2026). The blocks have no lines between them on the canvas:
-they are joined by their Kafka topics.
+The six blocks on the pipeline canvas of Condense, all running (screenshot
+of 29 November 2026): the five blocks of our own, and `cp-other-device`, the
+Data Simulator of the Condense Library. The blocks have no lines between
+them on the canvas: they are joined by their Kafka topics.
 
-<img src="pipeline.png" alt="The Condense pipeline canvas with five running blocks: cp-gate, cp-trip-matcher and cp-contract-engine (Transform, from the application cp-stage), cp-dashboard (Output) and cp-bus-simulator (Input)" width="300">
+<img src="pipeline.png" alt="The Condense pipeline canvas with six running blocks: cp-gate, cp-trip-matcher and cp-contract-engine (Transform, from the application cp-stage), cp-dashboard (Output), cp-bus-simulator (Input) and cp-other-device (Input, Data Simulator)" width="260">
 
-The three published applications behind them, all on version 0.4.0:
+The three published applications of our own behind them (screenshot of 28
+November 2026, version 0.4.0; the dashboard is on 0.4.2 since):
 
 ![The three published applications on Condense: cp-simulator as Input Connector, cp-stage as Transform and cp-dashboard as Output Connector, each on version 0.4.0](applications.png)
 
 Vapr, the assistant of the platform, was asked for the details of the current
-pipeline (29 November 2026). It reads the five nodes, and what each one uses:
+pipeline (29 November 2026, before the sixth block was added). It reads the
+five nodes, and what each one uses:
 
 <img src="vapr-overview.png" alt="The answer of Vapr: pipeline overview Contract Pulse, 5 nodes (1 Input, 3 Transforms, 1 Output), no edges defined" width="520">
 
@@ -51,9 +54,7 @@ of memory.
    Output Topic and the same broker sign-in. Its messages are not in the
    packet format of the fleet. The gate refuses each one with the reason
    `bad_frame` and writes it to the rejected topic; the screen counts them.
-   On the running pipeline this block is named `cp-other-device` (since 29
-   November 2026; the screenshot above is from the day before and shows
-   the five blocks of our own).
+   On the running pipeline this block is named `cp-other-device`.
 
 To update a running pipeline, start the engine again before the trip matcher.
 
