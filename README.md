@@ -4,6 +4,7 @@
 
 Built for Configure 2026, the mobility hackathon on Condense.
 Live demo (synthetic data): <https://app.condense.io/80096560-283e-4ff4-b270-d96c867025a6>
+Demo video (under 5 minutes): <https://youtu.be/7qs1slFKj-A>
 
 ![Contract Pulse at a glance. On the bus: a telematics unit sends bus id, place, speed and time every 10 seconds. On Condense: five blocks of our own code, joined by Kafka topics, with the timetable and the contract file of the depot. In the depot: a live screen with the bus that has not left, the time to the deadline and the money](docs/overview.png)
 
