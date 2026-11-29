@@ -81,7 +81,8 @@ uv run contract-pulse preview    # the screen on http://127.0.0.1:8080/
 Not built, but the same stream can carry it. From the same public tender:
 trip frequency (94% of the scheduled trips, 1% of the fees for every 1%
 below), bus availability at the start of a shift (95%), trips that are not in
-the schedule, and the warning on the phone of the depot manager. The full
+the schedule, the warning on the phone of the depot manager, and many depots
+in many cities on one screen (choose the city, then the depot). The full
 list, with clause numbers, is in [What comes next](docs/next-rules.md).
 
 ## Read more

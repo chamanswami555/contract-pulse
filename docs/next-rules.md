@@ -48,3 +48,17 @@ warning to the `alerts` topic, with the bus, the deadline, the price and the
 action. One more block, an Output Connector, could read that topic and send
 each warning to the phone of the depot manager. The five blocks that run
 today would not change.
+
+## 5. Many depots, many cities
+
+Today the pipeline serves one depot. An operator has many depots in many
+cities, and each city has its own contract. The screen would then begin with
+a choice: the city, then the depot, and above them one figure for the whole
+company.
+
+What is there already: every trip fact, money message, ledger entry and
+alert carries the id of its depot, and the contract and the deployment plan
+are files. What is missing: the trip matcher and the contract engine hold
+the plan and the counts of one depot only. They would keep them for each
+depot id, with the contract file of its city, and the screen would get the
+chooser.
