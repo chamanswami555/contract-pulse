@@ -39,7 +39,7 @@ is 16:50.
   out, or sends the standby bus. If it leaves in time, the screen shows the
   money that was kept.
 
-![The Contract Pulse screen: the money at risk, four contract rules, and a bus at risk with a countdown](docs/screen.png)
+![The Contract Pulse screen: the money at risk, five lines of the contract, and three buses at risk with a countdown. A screenshot of the running pipeline](docs/screen.png)
 
 ## A real contract
 
@@ -54,6 +54,7 @@ Delhi. Its draft agreement has one Article 20 for all of them:
 | 80% of trips arrive on time, or the same damages | counts each arrival, live |
 | Rs 3,000 for each overspeeding event | finds each event, live |
 | 1% of the fees when less than 98% of the data arrives | counts the silent minutes, live |
+| 94% of the scheduled trips are completed | counts the trips seen at their last stop, live; measured, not charged yet |
 
 An operator in any of these cities puts the values of its agreement into
 the contract file and sees this money while the buses run. Only the rule
@@ -64,7 +65,8 @@ shapes are from the tender; every figure on the screen is synthetic.
 The buses send the data. Kafka on [Condense](https://www.condense.io/)
 carries it through five blocks. Python does the checks and the money. One
 file, [`contracts/ebus-gcc.toml`](contracts/ebus-gcc.toml), holds the
-contract: four rules of a public bus tender, with their clause numbers.
+contract: four rules of a public bus tender with their money, and a fifth
+that is measured and not charged yet, each with its clause number.
 
 A sixth block is the Data Simulator from the Condense Library. It plays a
 device of another make that sends its own messages into the same topic. The
@@ -82,7 +84,7 @@ You need [uv](https://docs.astral.sh/uv/). No broker and no account is needed.
 git clone https://github.com/chamanswami555/contract-pulse.git
 cd contract-pulse
 uv sync
-uv run pytest                    # 219 tests
+uv run pytest                    # 230 tests
 uv run contract-pulse preview    # the screen on http://127.0.0.1:8080/
 ```
 
@@ -90,7 +92,7 @@ uv run contract-pulse preview    # the screen on http://127.0.0.1:8080/
 
 - Built inside the 48 hours of the hackathon: the first commit is from 28
   November 2026, 01:27 IST.
-- 219 automatic tests, from one block alone to whole simulated days. One of them runs the script of the screen.
+- 230 automatic tests, from one block alone to whole simulated days. One of them runs the script of the screen.
 - 73 small wrong changes were put into the rules, one at a time. A test
   failed for each of them.
 - It runs live on Condense. It was updated two times while it ran, and no
@@ -99,8 +101,9 @@ uv run contract-pulse preview    # the screen on http://127.0.0.1:8080/
 ## What comes next
 
 Not built, but the same stream can carry it. From the same public tender:
-trip frequency (94% of the scheduled trips, 1% of the fees for every 1%
-below), bus availability at the start of a shift (95%), trips that are not in
+the money of trip frequency (1% of the fees for every 1% below 94%; the
+indicator itself is measured today), bus availability at the start of a
+shift (95%), trips that are not in
 the schedule, the warning on the phone of the depot manager, the cause
 behind each loss (no driver, a bus that was not ready, traffic), and many
 depots in many cities on one screen (choose the city, then the depot). The full
@@ -118,8 +121,8 @@ list, with clause numbers, is in [What comes next](docs/next-rules.md).
 
 ## Limits
 
-All data is synthetic. Four rules are live; the other rules of the contract
-are not built. The packet layout is this project's own, in the style of
+All data is synthetic. Four rules are priced and a fifth, trip frequency, is
+measured and not charged; the other rules of the contract are not built. The packet layout is this project's own, in the style of
 AIS 140 devices. The full list is in the
 [architecture page](docs/architecture.md), section 10.
 

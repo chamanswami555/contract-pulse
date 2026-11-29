@@ -19,7 +19,7 @@ The depot brings three things:
 What is ready and what is not:
 
 - Ready: the gate, the trip matcher, the contract engine and the dashboard,
-  with four rules, running on Condense.
+  with four rules priced and a fifth measured, running on Condense.
 - Not ready: the connector for a real device format (the demo uses its own
   packet layout in the style of AIS 140), the other rules of the contract,
   and tests on real data.

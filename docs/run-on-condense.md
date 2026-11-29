@@ -13,7 +13,8 @@ them on the canvas: they are joined by their Kafka topics.
 <img src="pipeline.png" alt="The Condense pipeline canvas with six running blocks: cp-gate, cp-trip-matcher and cp-contract-engine (Transform, from the application cp-stage), cp-dashboard (Output), cp-bus-simulator (Input) and cp-other-device (Input, Data Simulator)" width="260">
 
 The three published applications of our own behind them (screenshot of 28
-November 2026, version 0.4.0; the dashboard is on 0.4.2 since):
+November 2026, version 0.4.0; the dashboard and the stage application are on
+0.4.3 since):
 
 ![The three published applications on Condense: cp-simulator as Input Connector, cp-stage as Transform and cp-dashboard as Output Connector, each on version 0.4.0](applications.png)
 

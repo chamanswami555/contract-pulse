@@ -1,7 +1,9 @@
 # What comes next
 
-Four rules of the contract are live. This page lists what the same pipeline
-can track next. **Nothing on this page is built.** Every clause number and
+Four rules of the contract are priced, and trip frequency is measured and
+shown. This page lists what the same pipeline can track next. **Nothing on
+this page is built**, with one exception that the table names. Every clause
+number and
 amount is from the public tender (the Gross Cost Contract for electric buses
 of the PM E-DRIVE scheme, Article 20 and Schedule S).
 
@@ -11,7 +13,7 @@ These need no new data. The positions and the timetable are enough.
 
 | Rule | Tender | What the tender charges | How the stream would show it |
 |---|---|---|---|
-| Trip frequency | clause 20.5 | 94% of the scheduled trips must be completed. Every 1% below costs 1% of the Monthly Fees. | The trip matcher already knows each trip that started and arrived. A trip of the plan that no bus ran is a missed trip. |
+| Trip frequency | clause 20.5 | 94% of the scheduled trips must be completed. Every 1% below costs 1% of the Monthly Fees. | **Measured today:** the trip matcher says when a bus is seen at the last stop of its trip, and the screen shows the share. Not built: its money, inside the one cap of all indicators. |
 | Bus kilometres frequency | clause 20.5 | 94% of the scheduled kilometres must be run. Every 1% below costs 1% of the Monthly Fees. | The distance of each bus, from its positions, against the plan. |
 | Operational availability | clause 20.3 | 95% of the buses must be available at the start of a shift. Below that: 50 to 70 bus kilometres for each bus that is not available, for each shift. | The bus is at its turn-out place at the scheduled time, or it is not. |
 | Late out of a bus | Schedule S, Table A, item 16 | Rs 100 when a bus is more than 15 minutes late at turn out. | The same check as availability, with a time limit. |

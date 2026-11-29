@@ -345,8 +345,13 @@ On the running pipeline, measured from outside on 28 November 2026 (version
 
 ## 10. Limits
 
-- Four rules of the contract are live. Trip frequency, the other indicators
-  and the other infractions are not built.
+- Four rules of the contract are priced. Trip frequency (clause 20.5) is
+  measured and shown, and not charged: the trip matcher writes a fact when
+  a bus is seen at the last stop of its trip, the engine counts a trip of
+  the plan 30 minutes after its planned arrival, and the money of the other
+  rules does not change with it (a test holds this). The count begins when
+  the engine first runs with the rule, not at the start of the month. The
+  other indicators and the other infractions are not built.
 - The depot, the fleet and the month are synthetic. The packet layout is
   this project's own, in the style of AIS 140 devices. It is not a certified
   implementation.
