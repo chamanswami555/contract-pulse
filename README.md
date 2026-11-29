@@ -119,6 +119,22 @@ behind each loss (no driver, a bus that was not ready, traffic), and many
 depots in many cities on one screen (choose the city, then the depot). The full
 list, with clause numbers, is in [What comes next](docs/next-rules.md).
 
+## For the jury: the pipeline on Condense
+
+- The screen of the running pipeline is public and needs no sign-in:
+  <https://app.condense.io/80096560-283e-4ff4-b270-d96c867025a6>
+- The pipeline is in our team workspace on Condense, on the page
+  "Pipelines". The team name and the team ID are in the submission form.
+- It has six running blocks: `cp-bus-simulator`, `cp-gate`,
+  `cp-trip-matcher`, `cp-contract-engine`, `cp-dashboard`, and
+  `cp-other-device` (the Data Simulator of the Condense Library).
+- Our three applications are on the page "Applications", tab "Published":
+  `cp-simulator`, `cp-stage` and `cp-dashboard`.
+- Pictures of the canvas and of the applications, and the steps to build it
+  again, are in [Run it on Condense](docs/run-on-condense.md).
+- No password is needed to see the screen. To try the fault control of the
+  demo a token is needed; ask the team for it.
+
 ## Read more
 
 1. [How it works, block by block](docs/architecture.md): the design, the
