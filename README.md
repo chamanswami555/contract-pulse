@@ -39,7 +39,7 @@ is 16:50.
   out, or sends the standby bus. If it leaves in time, the screen shows the
   money that was kept.
 
-![The Contract Pulse screen: the money at risk, four contract rules, and two buses at risk with a countdown](docs/screen.png)
+![The Contract Pulse screen: the money at risk, four contract rules, and a bus at risk with a countdown](docs/screen.png)
 
 ## How it is built
 
