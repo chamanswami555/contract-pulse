@@ -58,6 +58,14 @@ company.
 
 ![A tree: the bus operator at the top, three cities below it, three depots below the chosen city; depot 1 runs today in the demo and leads to the screen of today; the other cities and depots are the next step](depots.png)
 
+The contract of a city is a file, and the files differ in their values. An
+example from public tender documents of CESL (compared by text search on 25
+November 2026): the PM E-DRIVE tender asks for 95% of the buses at the start
+of a shift, and the three tenders of PM e-Bus Sewa ask for 100. The start
+relaxation (5 minutes), the arrival relaxation (10% of the trip time, 15
+minutes at most), the cap of 10% on the damages and the data availability of
+98% are the same in all four.
+
 What is there already: every trip fact, money message, ledger entry and
 alert carries the id of its depot, and the contract and the deployment plan
 are files. What is missing: the trip matcher and the contract engine hold

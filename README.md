@@ -41,6 +41,24 @@ is 16:50.
 
 ![The Contract Pulse screen: the money at risk, four contract rules, and a bus at risk with a countdown](docs/screen.png)
 
+## A real contract
+
+The rules are not invented. They are from a public tender of CESL: the Gross
+Cost Contract for electric buses of the PM E-DRIVE scheme. That one tender
+covers 6,230 buses in five cities: Pune, Mumbai, Ahmedabad, Hyderabad and
+Delhi. Its draft agreement has one Article 20 for all of them:
+
+| The tender says | Contract Pulse |
+|---|---|
+| 90% of trips start on time, or 1% of the fees for every 1% below | counts each start, live |
+| 80% of trips arrive on time, or the same damages | counts each arrival, live |
+| Rs 3,000 for each overspeeding event | finds each event, live |
+| 1% of the fees when less than 98% of the data arrives | counts the silent minutes, live |
+
+An operator in any of these cities puts the values of its agreement into
+the contract file and sees this money while the buses run. Only the rule
+shapes are from the tender; every figure on the screen is synthetic.
+
 ## How it is built
 
 The buses send the data. Kafka on [Condense](https://www.condense.io/)
@@ -70,6 +88,8 @@ uv run contract-pulse preview    # the screen on http://127.0.0.1:8080/
 
 ## How it was tested
 
+- Built inside the 48 hours of the hackathon: the first commit is from 28
+  November 2026, 01:27 IST.
 - 216 automatic tests, from one block alone to whole simulated days.
 - 73 small wrong changes were put into the rules, one at a time. A test
   failed for each of them.
