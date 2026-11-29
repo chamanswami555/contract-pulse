@@ -49,6 +49,11 @@ action. One more block, an Output Connector, could read that topic and send
 each warning to the phone of the depot manager. The five blocks that run
 today would not change.
 
+With the cause of section 6 the warning can go to the people who can end
+it: a bus with a defect to the mechanic or electrician group that looks
+after that bus, a missing driver to the duty officer. The depot gives the
+list of buses and their groups, as it gives the timetable.
+
 ## 5. Many depots, many cities
 
 Today the pipeline serves one depot. An operator has many depots in many
