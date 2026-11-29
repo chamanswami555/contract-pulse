@@ -68,3 +68,14 @@ window_s = 300                      # our own setting: the fleet is measured in 
 # The text does not say how the percentage is measured. Our measure is in
 # bus-minutes: of the minutes in which the stream was alive, the share in
 # which a bus sent at least one valid packet (src/contract_pulse/availability.py).
+
+[[measured]]
+id = "trip_frequency"
+clause = "20.5"
+title = "Trip Frequency"
+guaranteed_pct = 94.0               # 20.5.2: 94% of the scheduled trips must be completed
+due_after_s = 1800                  # our own setting: a trip is counted 30 minutes after its planned arrival
+# 20.5.5 charges 1% of the Monthly Fees for every 1% below the level. This
+# engine measures the indicator and shows it. It does not charge it yet: the
+# money of the other rules does not change with it.
+# A trip counts as completed when its bus was seen at the last stop of the trip.

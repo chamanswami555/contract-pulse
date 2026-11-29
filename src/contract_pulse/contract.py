@@ -73,6 +73,17 @@ class DataRule:
 
 
 @dataclass(frozen=True, slots=True)
+class MeasuredRule:
+    """An indicator that is measured and shown. The engine takes no money for it yet."""
+
+    rule_id: str
+    clause: str
+    title: str
+    guaranteed_pct: Decimal
+    due_after_s: int  # a trip is counted this long after its planned arrival
+
+
+@dataclass(frozen=True, slots=True)
 class Contract:
     contract_id: str
     title: str
@@ -85,6 +96,7 @@ class Contract:
     arrival_punctuality: PunctualityRule | None = None
     overspeed: InfractionRule | None = None
     data_availability: DataRule | None = None
+    trip_frequency: MeasuredRule | None = None
 
 
 def _need(table: dict[str, Any], key: str, kind: type | tuple[type, ...], where: str) -> Any:
@@ -186,6 +198,26 @@ def _data_availability(deductibles: object) -> DataRule | None:
     return None
 
 
+def _trip_frequency(measured: object) -> MeasuredRule | None:
+    if not isinstance(measured, list):
+        raise ContractError("contract: 'measured' must be a list")
+    for table in measured:
+        if not isinstance(table, dict) or table.get("id") != "trip_frequency":
+            continue
+        where = "measured trip_frequency"
+        guaranteed = _pct(table, "guaranteed_pct", where)
+        if not Decimal(0) < guaranteed < Decimal(100):
+            raise ContractError(f"{where}: 'guaranteed_pct' must be above 0 and below 100")
+        return MeasuredRule(
+            rule_id="trip_frequency",
+            clause=_need(table, "clause", str, where),
+            title=_need(table, "title", str, where),
+            guaranteed_pct=guaranteed,
+            due_after_s=_positive_int(table, "due_after_s", where),
+        )
+    return None
+
+
 def parse_contract(data: dict[str, Any]) -> Contract:
     fees_table = _need(data, "fees", dict, "contract")
     caps_table = _need(data, "caps", dict, "contract")
@@ -232,6 +264,7 @@ def parse_contract(data: dict[str, Any]) -> Contract:
         overspeed=_overspeed(data.get("infractions", [])),
         arrival_punctuality=_arrival(by_id.get("arrival_punctuality")),
         data_availability=_data_availability(data.get("deductibles", [])),
+        trip_frequency=_trip_frequency(data.get("measured", [])),
     )
 
 

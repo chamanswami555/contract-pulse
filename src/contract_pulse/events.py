@@ -65,6 +65,9 @@ class TripEvent(Event):
     - `start_at_risk`: the bus has not left and the relaxation is running out
     - `start_result`: final answer for the start punctuality of this trip
     - `departed_late`: the bus left after the relaxation had ended
+    - `arrival_result`: final answer for the arrival punctuality of this trip
+    - `trip_completed`: the bus was seen at the last stop of this trip
+    - `overspeed`: the bus stayed above the speed limit
     """
 
     TYPE: ClassVar[str] = "trip_event"

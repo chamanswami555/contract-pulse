@@ -361,7 +361,8 @@ def test_after_a_start_that_was_set_aside_the_next_trip_of_the_bus_is_matched() 
     at_far = (FAR.lat, FAR.lon)
     second = [position("B1", 3600 + s, at_far, 0) for s in range(-60, 30, 10)]
     events = feed(m, [*second, position("B1", 3640, AWAY, 22)])
-    assert kinds(events) == [("T2", "start_result", True)]
+    # Seen at the far stop: the first trip was run, though nobody saw its start.
+    assert kinds(events) == [("T1", "trip_completed", None), ("T2", "start_result", True)]
 
 
 def test_a_bus_seen_at_the_stop_after_the_deadline_is_late_whatever_comes_next() -> None:
@@ -394,3 +395,50 @@ def test_plans_can_come_in_any_order() -> None:
     at = day // 1000
     events = feed(m, [position("B1", at - 30, AT_STOP, 0), position("B1", at + 15, AWAY, 22)])
     assert kinds(events) == [("T9", "start_result", True)]
+
+
+def test_a_bus_seen_at_its_last_stop_has_run_the_trip_and_this_is_said_one_time() -> None:
+    m = matcher([trip(1, "B1", START)])
+    at_far = (FAR.lat, FAR.lon)
+    events = feed(
+        m,
+        [
+            position("B1", -30, AT_STOP, 0),
+            position("B1", 20, AWAY, 22),
+            position("B1", 2300, at_far, 0),
+            position("B1", 2310, at_far, 0),
+        ],
+    )
+    completed = [e for e in events if e.kind == "trip_completed"]
+    assert [(e.trip_id, e.evidence, e.on_time) for e in completed] == [("T1", "at_last_stop", None)]
+    assert completed[0].event_id == "T1:trip_completed"
+
+
+def test_a_trip_that_arrives_late_is_still_a_trip_that_was_run() -> None:
+    m = matcher([trip(1, "B1", START)])
+    at_far = (FAR.lat, FAR.lon)
+    late_s = 2400 + 1200  # 20 minutes after the planned arrival
+    events = feed(
+        m,
+        [
+            position("B1", -30, AT_STOP, 0),
+            position("B1", 20, AWAY, 22),
+            *[position("B1", s, AWAY, 22) for s in range(30, late_s, 10)],
+            position("B1", late_s, at_far, 0),
+        ],
+    )
+    assert ("T1", "trip_completed", None) in kinds(events)
+    assert [e.delay_s for e in events if e.kind == "trip_completed"] == [1200]
+
+
+def test_a_bus_that_is_never_seen_at_its_last_stop_has_no_such_fact() -> None:
+    m = matcher([trip(1, "B1", START)])
+    events = feed(
+        m,
+        [
+            position("B1", -30, AT_STOP, 0),
+            position("B1", 20, AWAY, 22),
+            *[position("B1", s, AWAY, 22) for s in range(30, 4000, 10)],
+        ],
+    )
+    assert "trip_completed" not in [e.kind for e in events]

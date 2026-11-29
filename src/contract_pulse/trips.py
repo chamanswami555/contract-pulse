@@ -35,6 +35,7 @@ DEPARTED_LATE = "departed_late"
 UNKNOWN = "start_unknown"
 OVERSPEED = "overspeed"
 ARRIVAL = "arrival_result"
+COMPLETED = "trip_completed"
 WARN_RETRY_MS = 30_000
 
 
@@ -46,6 +47,7 @@ class _TripState:
     result_sent: bool = False
     judged: bool = False  # the start got a real result, so the arrival is judged too
     arrival_sent: bool = False
+    completed_sent: bool = False  # the bus was seen at the last stop of this trip
     left_ms: int | None = None  # when the bus was seen on its way
     at_stop_ms: int | None = None  # when the bus was last seen at its first stop
     warned: bool = False
@@ -185,6 +187,9 @@ class TripMatcher:
             arrival = self._check_arrival(position, before_ms)
             if arrival is not None:
                 events.append(arrival)
+            completed = self._check_completed(position)
+            if completed is not None:
+                events.append(completed)
             departure = self._check_departure(position)
             if departure is not None:
                 events.append(departure)
@@ -349,6 +354,26 @@ class TripMatcher:
         if not on_time and (before_ms is None or before_ms <= deadline_ms):
             return None
         return self._arrival_event(trip, position.ts_ms, on_time, "arrived")
+
+    def _check_completed(self, position: Position) -> TripEvent | None:
+        """The bus is seen at the last stop of the trip it left for: the trip was run.
+
+        This is not a judgement of time. It is said one time for a trip, early or
+        late, and also when the start of the trip got no result. A trip whose bus
+        was never seen at the last stop gets no such fact.
+        """
+        trip = self._enroute.get(position.bus_id)
+        if trip is None:
+            return None
+        state = self._states[trip.trip_id]
+        if state.completed_sent:
+            return None
+        away_m = distance_m(position.lat, position.lon, trip.destination.lat, trip.destination.lon)
+        if away_m > self._arrive_radius_m:
+            return None
+        state.completed_sent = True
+        delay_s = max(0, (position.ts_ms - trip.scheduled_end_ms) // 1000)
+        return self._event(COMPLETED, trip, position.ts_ms, None, delay_s, "at_last_stop")
 
     def _on_trip_from_ms(self, state: _TripState) -> int:
         return state.left_ms if state.left_ms is not None else state.trip.scheduled_start_ms

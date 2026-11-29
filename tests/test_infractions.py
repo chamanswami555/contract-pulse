@@ -127,6 +127,7 @@ def test_an_overspeed_event_costs_the_amount_in_the_contract_file(
         "arrival_punctuality",
         "overspeed",
         "data_availability",
+        "trip_frequency",
     ]
     assert speeding_row(summary)["money_paise"] == 300_000
     assert summary.counters["overspeed"] == 1

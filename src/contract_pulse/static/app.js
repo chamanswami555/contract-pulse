@@ -196,7 +196,9 @@ function drawRules(summary) {
       cell("Contract asks", item.target),
       cell(
         "Money",
-        money(item.money_paise) + (item.capped ? " (cap reached)" : ""),
+        item.charged === false
+          ? "not charged"
+          : money(item.money_paise) + (item.capped ? " (cap reached)" : ""),
         "num",
       ),
     );

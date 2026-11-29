@@ -31,7 +31,7 @@ from contract_pulse.events import (
     TripEvent,
 )
 from contract_pulse.scenario import Scenario, build_plan
-from contract_pulse.trips import ARRIVAL, AT_RISK, OVERSPEED, RESULT, UNKNOWN
+from contract_pulse.trips import ARRIVAL, AT_RISK, COMPLETED, OVERSPEED, RESULT, UNKNOWN
 
 
 def _fraction(value: Decimal) -> Fraction:
@@ -157,6 +157,19 @@ class Engine:
         self._summary_ms: dict[tuple[str, str], int] = {}  # time of the newest summary
         self._data: dict[tuple[str, str], list[int]] = {}  # bus-minutes [expected, received]
         self._silent_now: list[str] = []  # buses with no data in the newest window
+        # Trip frequency, measured only. A trip is counted as scheduled when its due
+        # moment (planned arrival plus a wait) has passed on the clock of the facts.
+        self._clock_ms = 0
+        self._freq_from_ms: int | None = None  # trips that start before this are not counted
+        self._freq_until_ms = 0  # every trip due at or before this moment is counted
+        self._freq: dict[
+            tuple[str, str], list[int]
+        ] = {}  # (depot, month) -> [scheduled, completed]
+        self._freq_early: set[str] = set()  # trips seen at their last stop before they are due
+        self._freq_carry = (
+            0  # such trips from before a restart: the ids are lost, the number is not
+        )
+        self._due: dict[int, tuple[list[tuple[int, int, str, str]], dict[str, int]]] = {}
 
     @property
     def monthly_fees_paise(self) -> int:
@@ -192,6 +205,7 @@ class Engine:
         says how far the input had been read; a trip fact at or before that
         point is already inside the counts and is skipped.
         """
+        newest_freq: dict[tuple[str, str], tuple[int, int, int, int]] = {}
         for state in states:
             if isinstance(state, MoneySummary):
                 key = (state.depot_id, state.month)
@@ -202,6 +216,18 @@ class Engine:
                 expected = state.counters.get("data_expected", 0)
                 if expected > self._data.get(key, [0, 0])[0]:
                     self._data[key] = [expected, state.counters.get("data_received", 0)]
+                until = state.counters.get("freq_until_ms", 0)
+                if until > 0 and until >= newest_freq.get(key, (0, 0, 0, 0))[0]:
+                    newest_freq[key] = (
+                        until,
+                        state.counters.get("freq_scheduled", 0),
+                        state.counters.get("freq_completed", 0),
+                        state.counters.get("freq_early", 0),
+                    )
+                    if until >= self._freq_until_ms:
+                        self._freq_until_ms = until
+                        self._freq_from_ms = state.counters.get("freq_from_ms", until)
+                        self._freq_carry = state.counters.get("freq_early", 0)
             if not isinstance(state, KpiState | MoneySummary):
                 continue
             for partition, offset in state.source_offsets.items():
@@ -223,6 +249,9 @@ class Engine:
                     state.trips_due, state.trips_on_time, state.damages_paise
                 )
         self._offsets.update(self._restored)
+        for key, (_until, scheduled, completed, _early) in newest_freq.items():
+            self._freq[key] = [scheduled, completed]
+        self._clock_ms = max(self._clock_ms, self._freq_until_ms)
 
     def on_fact(
         self, fact: TripEvent | DataWindow, source: tuple[int, int] | None = None
@@ -254,6 +283,13 @@ class Engine:
         """Take one trip fact. `source` is its place in the input topic, when known."""
         if not self._is_new(event.event_id, source):
             return []
+        self._tick(event.ts_ms)
+        if event.kind == COMPLETED:
+            if not self._on_completed(event):
+                return []
+            # The count is in the summary, so a block that starts again has it.
+            month = self._scenario.month_key(event.scheduled_start_ms)
+            return [self._summary(event.depot_id, month, event.ts_ms)]
         if event.kind == AT_RISK:
             # A trip matcher that reads its topic again can write a warning that it
             # did not write the first time. If the trip is settled, the warning is old.
@@ -271,6 +307,83 @@ class Engine:
         if event.kind == OVERSPEED and self._contract.overspeed is not None:
             return self._on_overspeed(event, self._contract.overspeed)
         return []
+
+    def _plan_due(self, day: int) -> tuple[list[tuple[int, int, str, str]], dict[str, int]]:
+        """The trips of one service day by their due moment, and the due moment of each."""
+        if day not in self._due:
+            rule = self._contract.trip_frequency
+            wait_ms = (rule.due_after_s if rule is not None else 0) * 1000
+            rows = sorted(
+                (
+                    trip.scheduled_end_ms + wait_ms,
+                    trip.scheduled_start_ms,
+                    trip.trip_id,
+                    trip.depot_id,
+                )
+                for trip in build_plan(self._scenario, day)
+            )
+            self._due[day] = (rows, {trip_id: due for due, _start, trip_id, _depot in rows})
+            for old in [known for known in self._due if known < day - 2]:
+                del self._due[old]
+        return self._due[day]
+
+    def _tick(self, ts_ms: int) -> None:
+        """Move the clock of the facts on, and count the trips that became due.
+
+        Trip frequency is measured only. Nothing here touches the money.
+        """
+        self._clock_ms = max(self._clock_ms, ts_ms)
+        if self._contract.trip_frequency is None:
+            return
+        if self._freq_from_ms is None:
+            self._freq_from_ms = self._freq_until_ms = self._clock_ms
+            return
+        if self._clock_ms <= self._freq_until_ms:
+            return
+        first_day = max(0, self._scenario.day_index(self._freq_until_ms) - 1)
+        for day in range(first_day, self._scenario.day_index(self._clock_ms) + 1):
+            rows, _ = self._plan_due(day)
+            for due_ms, start_ms, trip_id, depot_id in rows:
+                if due_ms > self._clock_ms:
+                    break
+                if due_ms <= self._freq_until_ms or start_ms < self._freq_from_ms:
+                    continue
+                counts = self._freq.setdefault(
+                    (depot_id, self._scenario.month_key(start_ms)), [0, 0]
+                )
+                counts[0] += 1
+                if trip_id in self._freq_early:
+                    self._freq_early.discard(trip_id)
+                    counts[1] += 1
+                elif self._freq_carry > 0:
+                    # Seen at its last stop before a restart; only the number was kept.
+                    self._freq_carry -= 1
+                    counts[1] += 1
+        self._freq_until_ms = self._clock_ms
+
+    def _on_completed(self, event: TripEvent) -> bool:
+        """A bus was seen at the last stop of its trip: the trip was run.
+
+        Returns True when the fact was counted.
+        """
+        if self._contract.trip_frequency is None or self._freq_from_ms is None:
+            return False
+        start_ms = event.scheduled_start_ms
+        if start_ms < self._freq_from_ms:
+            return False
+        _, due_of = self._plan_due(self._scenario.day_index(start_ms))
+        due_ms = due_of.get(event.trip_id)
+        if due_ms is None:
+            return False  # not a trip of the plan
+        if due_ms <= self._freq_until_ms:
+            # It was counted as scheduled already: it came in later than the wait.
+            counts = self._freq.setdefault(
+                (event.depot_id, self._scenario.month_key(start_ms)), [0, 0]
+            )
+            counts[1] += 1
+        else:
+            self._freq_early.add(event.trip_id)
+        return True
 
     def _infraction_money(self, rule: InfractionRule, count: int) -> tuple[int, bool]:
         """The charge for `count` infractions of a month, and if the cap cut it."""
@@ -385,6 +498,33 @@ class Engine:
                 }
             )
             total += deducted
+        frequency = self._contract.trip_frequency
+        scheduled, completed = self._freq.get((depot_id, month), [0, 0])
+        completed = min(completed, scheduled)
+        if frequency is not None:
+            items.append(
+                {
+                    "id": frequency.rule_id,
+                    "title": frequency.title,
+                    "clause": frequency.clause,
+                    "value": (
+                        f"{_pct_text(Fraction(100 * completed, scheduled))}%"
+                        if scheduled
+                        else "no trip yet"
+                    ),
+                    "target": f"{frequency.guaranteed_pct}% or more",
+                    "money_paise": 0,
+                    "capped": False,
+                    "charged": False,
+                    "note": (
+                        f"{frequency.title} is measured and not charged by this screen yet: "
+                        f"{completed} of {scheduled} scheduled trips were seen at their last "
+                        "stop, counted since this rule began to count."
+                        if scheduled
+                        else ""
+                    ),
+                }
+            )
         # The best end that is still possible: every trip left starts and arrives in time.
         # What is charged for each event stays, and so does a data deduction of today.
         left = max(0, self._scheduled_trips(month) - counts.due)
@@ -404,7 +544,10 @@ class Engine:
             )
         )
         return MoneySummary(
-            event_id=f"{depot_id}:{month}:summary:{counts.due}:{events}:{arrival_due}:{expected}",
+            event_id=(
+                f"{depot_id}:{month}:summary:{counts.due}:{events}:{arrival_due}:{expected}"
+                + (f":{scheduled}:{completed}" if frequency is not None else "")
+            ),
             depot_id=depot_id,
             month=month,
             as_of_ms=ts_ms,
@@ -412,7 +555,22 @@ class Engine:
             total_paise=total,
             items=items,
             best_total_paise=best_total,
-            counters={"overspeed": events, "data_expected": expected, "data_received": received},
+            counters={
+                "overspeed": events,
+                "data_expected": expected,
+                "data_received": received,
+                **(
+                    {
+                        "freq_from_ms": self._freq_from_ms or 0,
+                        "freq_until_ms": self._freq_until_ms,
+                        "freq_scheduled": scheduled,
+                        "freq_completed": completed,
+                        "freq_early": len(self._freq_early) + self._freq_carry,
+                    }
+                    if frequency is not None
+                    else {}
+                ),
+            },
             source_offsets={str(p): o for p, o in sorted(self._offsets.items())},
         )
 
@@ -464,6 +622,7 @@ class Engine:
         rule = self._contract.data_availability
         if not self._is_new(window.event_id, source) or rule is None:
             return []
+        self._tick(window.end_ms)
         month = self._scenario.month_key(window.start_ms)
         counts = self._data_counts(window.depot_id, month)
         before = self._data_money(rule, counts[0], counts[1])
